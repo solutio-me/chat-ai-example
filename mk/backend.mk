@@ -4,9 +4,9 @@
 # alvos de banco abaixo passam --env-file explicitamente.
 ENV_FILE ?= .env
 
-.PHONY: backend-install backend-lint backend-typecheck backend-test \
-	backend-migrate backend-seed backend-reset-demo \
-	lint typecheck test migrate seed reset-demo
+.PHONY: backend-install backend-lint backend-typecheck backend-test backend-test-slow \
+	backend-models backend-migrate backend-seed backend-reset-demo \
+	lint typecheck test models migrate seed reset-demo
 
 backend-install: ## Instala todas as dependências do backend (uv sync --all-groups)
 	@command -v uv >/dev/null 2>&1 || { \
@@ -24,7 +24,7 @@ backend-typecheck: ## Checagem de tipos do backend (mypy --strict)
 	# resto do backend, embora viva fora de `src/barber_demo` (não é Clean Architecture).
 	cd backend && uv run mypy src evals tests
 
-backend-test: ## Testes do backend (pytest)
+backend-test: ## Testes do backend (pytest, sem os lentos — ver backend-test-slow)
 	cd backend && uv run pytest
 
 # Alvos de banco (B3, dono: infrastructure/postgres/ e backend/migrations/).
@@ -46,6 +46,14 @@ migrate: backend-migrate ## Aplica as migrations pendentes no Postgres
 seed: backend-seed ## Semeia dados fictícios idempotentes no Postgres
 reset-demo: backend-reset-demo ## Reseta o banco (apaga os dados), migra e semeia do zero
 
+# Dono: ticket R2 (#19). Baixa o modelo de embeddings uma vez para um cache local
+# ignorado pelo git (backend/.cache/fastembed); a partir daí o adaptador roda offline.
+backend-models: ## Baixa (uma vez) o modelo de embeddings para backend/.cache/fastembed
+	cd backend && uv run python -m barber_demo.infrastructure.embeddings.download
+
+backend-test-slow: ## Testes do backend incluindo o teste lento/real de embeddings (requer `make models` antes)
+	cd backend && uv run pytest --runslow
+
 # `lint`/`typecheck`/`test` usam regra de dois-pontos duplos (`::`) de propósito: é o
 # único jeito do make deixar vários mk/*.mk (backend, frontend, infra) contribuírem
 # cada um a sua própria receita para o MESMO alvo sem que o último `include`
@@ -56,3 +64,4 @@ reset-demo: backend-reset-demo ## Reseta o banco (apaga os dados), migra e semei
 lint:: backend-lint ## Lint de todas as áreas do projeto
 typecheck:: backend-typecheck ## Checagem de tipos de todas as áreas do projeto
 test:: backend-test ## Testes de todas as áreas do projeto
+models:: backend-models ## Prepara os modelos locais de todas as áreas (download único; depois roda offline)

@@ -14,7 +14,9 @@ Agente, API e casos de uso (Python). Dados 100% fictícios — "demo with fictio
 make backend-install   # uv sync --all-groups (instala tudo, inclusive dev)
 make lint               # ruff + import-linter (contrato de camadas)
 make typecheck          # mypy --strict
-make test               # pytest
+make test               # pytest (sem o teste lento de embeddings — ver abaixo)
+make models             # baixa o modelo de embeddings uma vez (backend/.cache/fastembed)
+make backend-test-slow  # pytest --runslow (inclui o teste real de embeddings; rode `make models` antes)
 ```
 
 Ou diretamente, de dentro de `backend/`:
@@ -54,6 +56,43 @@ grupo `dev` inclui todos os outros; `make backend-install` instala com `--all-gr
 
 Embeddings: **fastembed** (ONNX), não sentence-transformers (PyTorch) — mais leve e
 determinístico para rodar só local (decisão registrada na memória do projeto).
+
+## Embeddings locais (R2)
+
+`infrastructure/embeddings/` implementa o port `EmbeddingModel` (`application/ports.py`)
+sobre `fastembed` (ONNX), 100% local e sem chave:
+
+- `fastembed_adapter.FastEmbedAdapter` — adaptador real. `EMBEDDING_MODEL_NAME`
+  (`BAAI/bge-small-en-v1.5`) e `EMBEDDING_DIMENSION` (`384`, a dimensão da coluna
+  `vector(384)` que o R3 vai migrar) são constantes em `constants.py`, não variáveis de
+  ambiente — trocar o modelo sem atualizar a dimensão junto quebraria o adaptador, que
+  valida a forma do vetor contra essa constante a cada chamada.
+- Offline por padrão (`allow_download=False`): assume que o cache
+  (`backend/.cache/fastembed/`, ignorado pelo git) já foi preenchido por `make models`
+  e nunca acessa a rede sozinho — nem o app nem os testes dependem de internet.
+  `threads=1` é proposital: elimina a não-determinismo de ponto flutuante que a redução
+  paralela do ONNX Runtime pode introduzir entre execuções.
+- `stub.StubEmbeddingModel` — fake determinístico (hash + normalização, sem
+  `fastembed`/ONNX/rede) para o resto da suíte: mesma dimensão e vetores normalizados
+  do adaptador real, sem pagar o custo do modelo de verdade.
+- `download.py` — ponto de entrada de `make models`: único lugar do projeto autorizado
+  a baixar o modelo; mede e imprime tempo de carga e de uma consulta (relevante para a
+  gravação ao vivo).
+
+Testes em `tests/unit/infrastructure/embeddings/`: os do stub rodam sempre; os do
+adaptador real são `@pytest.mark.slow` (pulados por padrão, `tests/conftest.py`) e usam
+o mesmo cache que `make models` preenche, não um diretório temporário — provam
+exatamente o fluxo de QA do ticket ("`make models` do zero e depois offline"):
+conformidade com o port, vetor normalizado na dimensão certa, lote preserva a ordem de
+entrada, mesmo texto gera o mesmo vetor em 3 processos separados (não só 3 chamadas no
+mesmo processo) e funciona com `HF_HUB_OFFLINE=1` contra o cache quente. Um teste à
+parte (não `slow`) prova que, com cache vazio e offline forçado, o adaptador falha
+rápido e com mensagem clara (sem tentar rede).
+
+```bash
+make models             # 1x: baixa o modelo para backend/.cache/fastembed
+make backend-test-slow  # depois, 100% offline: roda o teste real de embeddings
+```
 
 ## Configuração
 
