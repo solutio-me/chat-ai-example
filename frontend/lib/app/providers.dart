@@ -1,8 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/config/app_config.dart';
+import '../core/network/api_client.dart';
+import '../core/network/api_endpoint.dart';
+import '../core/network/http_client_factory.dart';
 import '../core/time/business_time.dart';
+import '../features/chat/data/http_chat_repository.dart';
 import '../features/chat/domain/chat_repository.dart';
+import '../features/staff_panel/data/http_staff_repository.dart';
 import '../features/staff_panel/domain/staff_repository.dart';
 import 'fake/scripted_backend.dart';
 import 'fake/scripted_repositories.dart';
@@ -30,6 +35,18 @@ final businessTimeProvider = Provider<BusinessTime>(
   (ref) => ref.watch(appConfigProvider).businessTime,
 );
 
+/// The HTTP client of the real API (`BACKEND=http`): same origin as the page
+/// unless `--dart-define=API_BASE_URL` says otherwise.
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final config = ref.watch(appConfigProvider);
+  final client = ApiClient(
+    endpoint: ApiEndpoint.fromBaseUrl(config.apiBaseUrl),
+    httpClient: createApiHttpClient(),
+  );
+  ref.onDispose(client.close);
+  return client;
+});
+
 /// The chat session of this browser tab (`session_id` of the fixtures).
 final sessionIdProvider = Provider<String>((ref) => 'demo-session');
 
@@ -39,12 +56,15 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
     BackendMode.scripted => ScriptedChatRepository(
       ref.watch(scriptedBackendProvider),
     ),
-    // F1 (#23) adds the SSE client and returns it here.
-    BackendMode.http => throw UnimplementedError(
-      'BACKEND=http needs the HTTP client from ticket F1.',
-    ),
+    BackendMode.http => _httpChat(ref),
   };
 });
+
+ChatRepository _httpChat(Ref ref) {
+  final repository = HttpChatRepository(ref.watch(apiClientProvider));
+  ref.onDispose(repository.dispose);
+  return repository;
+}
 
 /// Where the staff panel reads handoffs and bookings.
 final staffRepositoryProvider = Provider<StaffRepository>((ref) {
@@ -52,9 +72,12 @@ final staffRepositoryProvider = Provider<StaffRepository>((ref) {
     BackendMode.scripted => ScriptedStaffRepository(
       ref.watch(scriptedBackendProvider),
     ),
-    // F1 (#23) adds the REST client and returns it here.
-    BackendMode.http => throw UnimplementedError(
-      'BACKEND=http needs the HTTP client from ticket F1.',
-    ),
+    BackendMode.http => _httpStaff(ref),
   };
 });
+
+StaffRepository _httpStaff(Ref ref) {
+  final repository = HttpStaffRepository(ref.watch(apiClientProvider));
+  ref.onDispose(repository.dispose);
+  return repository;
+}

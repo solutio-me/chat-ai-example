@@ -5,13 +5,15 @@ FLUTTER      ?= flutter
 WEB_DEVICE   ?= chrome
 WEB_PORT     ?= 8085
 WEB_SERVE_PORT ?= 8086
+# Porta da API roteirizada (make web-api-fake), para BACKEND=http sem o backend.
+FAKE_API_PORT ?= 8787
 # Modo do backend: scripted (fake em memória) ou http (API real, a partir do F1).
 BACKEND      ?= scripted
 API_BASE_URL ?=
 
 WEB_DEFINES := --dart-define=BACKEND=$(BACKEND) --dart-define=API_BASE_URL=$(API_BASE_URL)
 
-.PHONY: web-deps web-run web-build web-serve web-test web-analyze
+.PHONY: web-deps web-run web-build web-serve web-test web-analyze web-api-fake
 
 web-deps: ## Frontend: baixa as dependências do Flutter
 	cd $(FRONTEND_DIR) && $(FLUTTER) pub get
@@ -32,5 +34,10 @@ web-test: web-deps ## Frontend: testes de unidade e de widget
 	cd $(FRONTEND_DIR) && $(FLUTTER) test
 
 web-analyze: web-deps ## Frontend: análise estática estrita e formatação
-	cd $(FRONTEND_DIR) && dart format --output=none --set-exit-if-changed lib test
+	cd $(FRONTEND_DIR) && dart format --output=none --set-exit-if-changed lib test tool
 	cd $(FRONTEND_DIR) && $(FLUTTER) analyze --fatal-infos
+
+# Responde o contrato com os fixtures de contracts/fixtures (CORS liberado).
+# Use com: make web-run BACKEND=http API_BASE_URL=http://127.0.0.1:8787
+web-api-fake: web-deps ## Frontend: API roteirizada local (fixtures) em http://127.0.0.1:$(FAKE_API_PORT)
+	cd $(FRONTEND_DIR) && dart run tool/scripted_api_server.dart --port=$(FAKE_API_PORT)
