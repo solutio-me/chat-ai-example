@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/automation/automation_ids.dart';
 import '../../../../core/domain/handoff_card.dart';
+import '../../../../core/network/api_failure.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/app_spacing.dart';
 
@@ -74,15 +75,32 @@ class HandoffNotice extends StatelessWidget {
   }
 }
 
-/// Inline error under the failed message, with a "Try again" button.
+/// Inline error under the failed message, with a "Try again" button when
+/// sending it again can help.
 class ChatErrorNotice extends StatelessWidget {
-  /// Creates the notice; [onRetry] sends the failed message again.
-  const ChatErrorNotice({required this.onRetry, super.key});
+  /// Creates the notice; [onRetry] sends the failed message again, and a
+  /// `null` [onRetry] hides the button.
+  const ChatErrorNotice({
+    required this.onRetry,
+    this.text = ChatErrorNotice.genericText,
+    super.key,
+  });
 
-  /// The exact text shown (also asserted by tests and the QA).
-  static const text = 'Something went wrong, try again.';
+  /// The text of most failures (also asserted by tests and the QA).
+  static const genericText = 'Something went wrong, try again.';
 
-  final VoidCallback onRetry;
+  /// The text of a message the server rejected as too long (HTTP 413).
+  static const tooLongText =
+      'Your message is too long. Please keep it under 2000 characters.';
+
+  /// The text shown for a failure with error [code] (one of `ApiErrorCode`).
+  static String textFor(String? code) =>
+      code == ApiErrorCode.messageTooLong ? tooLongText : genericText;
+
+  /// The message shown.
+  final String text;
+
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -132,15 +150,16 @@ class ChatErrorNotice extends StatelessWidget {
                   ],
                 ),
               ),
-              Semantics(
-                identifier: AutomationIds.chatRetry,
-                child: TextButton.icon(
-                  key: const ValueKey(AutomationIds.chatRetry),
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Try again'),
+              if (onRetry case final retry?)
+                Semantics(
+                  identifier: AutomationIds.chatRetry,
+                  child: TextButton.icon(
+                    key: const ValueKey(AutomationIds.chatRetry),
+                    onPressed: retry,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Try again'),
+                  ),
                 ),
-              ),
             ],
           ),
         ),

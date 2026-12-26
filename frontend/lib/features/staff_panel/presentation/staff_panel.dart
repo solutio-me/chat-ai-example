@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/providers.dart';
+import '../../../core/di/core_providers.dart';
 import '../../../core/domain/appointment_card.dart';
 import '../../../core/domain/handoff_card.dart';
 import '../../../core/theme/app_palette.dart';

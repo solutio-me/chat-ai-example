@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
+import 'app/providers.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -12,5 +13,5 @@ void main() {
     // the QA reads and clicks in the browser (flt-semantics-identifier).
     SemanticsBinding.instance.ensureSemantics();
   }
-  runApp(const ProviderScope(child: BarberHouseApp()));
+  runApp(ProviderScope(overrides: appOverrides, child: const BarberHouseApp()));
 }

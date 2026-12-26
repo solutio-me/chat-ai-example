@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/automation/automation_ids.dart';
+import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_spacing.dart';
 import 'chat_controller.dart';
 import 'chat_state.dart';
@@ -172,7 +173,17 @@ class _MessageList extends StatelessWidget {
                     maxWidth: cardWidth,
                   ),
                   HandoffEntry(:final card) => HandoffNotice(card: card),
-                  ErrorEntry() => ChatErrorNotice(onRetry: onRetry),
+                  ErrorEntry(:final code) => ChatErrorNotice(
+                    text: ChatErrorNotice.textFor(code),
+                    // Only the trailing error can be sent again (see
+                    // ChatController.retry), and a message the server found
+                    // too long would fail the same way.
+                    onRetry:
+                        identical(entry, entries.last) &&
+                            code != ApiErrorCode.messageTooLong
+                        ? onRetry
+                        : null,
+                  ),
                 },
               );
             },

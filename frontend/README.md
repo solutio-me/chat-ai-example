@@ -44,9 +44,10 @@ tool/
   network_probe/            página de diagnóstico da rede (só dev)
 ```
 
-Regra de dependência: `app` → `features` → `core`. Os features não importam `app/`; o `ScriptedBackend` mora em `app/fake/` porque produz `ChatEvent` e alimenta as duas features.
+Regra de dependência: `app` → `features` → `core` (verificada por `test/architecture/layer_imports_test.dart`). Os features não importam `app/`; o `ScriptedBackend` mora em `app/fake/` porque produz `ChatEvent` e alimenta as duas features.
 
-- Com `BACKEND=http`, `app/providers.dart` entrega `HttpChatRepository` e `HttpStaffRepository` (seção "Rede" abaixo); com `scripted`, os repositórios fake.
+- Injeção de dependência: cada feature declara a sua porta (`features/chat/chat_providers.dart`: `chatRepositoryProvider`, `sessionIdProvider`; `features/staff_panel/staff_providers.dart`: `staffRepositoryProvider`), e `core/di/core_providers.dart` tem `appConfigProvider` e `businessTimeProvider`. As portas de repositório não têm implementação padrão: `app/providers.dart` as liga pela lista `appOverrides`, passada ao `ProviderScope` raiz em `main.dart` (nos testes, `...appOverrides` ou `chatRepositoryOverride` / `staffRepositoryOverride` isolados).
+- Com `BACKEND=http`, `appOverrides` entrega `HttpChatRepository` e `HttpStaffRepository` (seção "Rede" abaixo); com `scripted`, os repositórios fake.
 - Horários: os cartões guardam instantes; para exibir, `DemoFormat.time(businessTime.wall(card.startAt))` (provider `businessTimeProvider`).
 
 ## Contrato e fixtures
