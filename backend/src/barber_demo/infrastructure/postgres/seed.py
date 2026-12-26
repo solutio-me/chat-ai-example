@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from psycopg_pool import ConnectionPool
 
 from barber_demo.domain.appointment import Appointment, AppointmentStatus
+from barber_demo.domain.scheduling.catalog import BARBER_HOUSE_SERVICES, HAIRCUT
 from barber_demo.domain.service import Service
 from barber_demo.domain.slot import Slot
 from barber_demo.infrastructure.config import Settings, SettingsError
@@ -29,27 +30,21 @@ from barber_demo.infrastructure.postgres.connection import build_pool
 
 logger = logging.getLogger(__name__)
 
-# Serviços e preços da seção 2 da spec (docs/Demo-agente-whatsapp-spec-2026-12.md):
-# corte US$ 25 (30 min); barba US$ 15 (20 min); corte + barba US$ 35 (45 min).
-SEED_SERVICES: tuple[Service, ...] = (
-    Service(id="haircut", name="Haircut", price_cents=2500, duration=timedelta(minutes=30)),
-    Service(id="beard_trim", name="Beard trim", price_cents=1500, duration=timedelta(minutes=20)),
-    Service(
-        id="haircut_beard_trim",
-        name="Haircut + beard trim",
-        price_cents=3500,
-        duration=timedelta(minutes=45),
-    ),
-)
+# `BARBER_HOUSE_SERVICES` (domain/scheduling/catalog.py) é a ÚNICA fonte dos serviços
+# e seus ids: `InMemoryServiceCatalog` (B1) usa o mesmo catálogo. Definir outro aqui,
+# mesmo com os mesmos preços, cria dois ids divergentes para "corte + barba" entre o
+# Postgres e a memória — exatamente o bug que a paridade de comportamento com B1
+# deveria pegar (ver tests/unit/infrastructure/test_repository_contract_parity.py).
 
 # id fixo: rodar o seed de novo faz upsert deste MESMO agendamento, nunca cria outro.
 SEEDED_BUSY_APPOINTMENT_ID = "seed-busy-tomorrow"
 _SEEDED_BUSY_CUSTOMER_NAME = "Jamie Demo"
 _SEEDED_BUSY_HOUR = 14  # 14:00 local (BUSINESS_TZ) — distinto das 15:00 do fluxo da seção 3.
-_SEEDED_BUSY_SERVICE_ID = "haircut"
 
 
-def seed_services(pool: ConnectionPool, services: tuple[Service, ...] = SEED_SERVICES) -> None:
+def seed_services(
+    pool: ConnectionPool, services: tuple[Service, ...] = BARBER_HOUSE_SERVICES
+) -> None:
     """Upsert do catálogo fixo de serviços. `ServiceCatalog` (application/ports.py) é
     só leitura, de propósito — escrever o catálogo é tarefa deste seed, não do port.
     """
@@ -89,12 +84,11 @@ def seed_busy_tomorrow_appointment(pool: ConnectionPool, settings: Settings) -> 
     start_at = datetime(
         tomorrow.year, tomorrow.month, tomorrow.day, _SEEDED_BUSY_HOUR, 0, tzinfo=tz
     )
-    service = next(s for s in SEED_SERVICES if s.id == _SEEDED_BUSY_SERVICE_ID)
     appointment = Appointment(
         id=SEEDED_BUSY_APPOINTMENT_ID,
         customer_name=_SEEDED_BUSY_CUSTOMER_NAME,
-        service_id=service.id,
-        slot=Slot(start_at=start_at, end_at=start_at + service.duration),
+        service_id=HAIRCUT.id,
+        slot=Slot(start_at=start_at, end_at=start_at + HAIRCUT.duration),
         status=AppointmentStatus.BOOKED,
     )
     PostgresAppointmentRepository(pool).add(appointment)
@@ -121,7 +115,7 @@ def main() -> None:
         "seed concluído",
         extra={
             "fields": {
-                "services": len(SEED_SERVICES),
+                "services": len(BARBER_HOUSE_SERVICES),
                 "busy_appointment_start_at": busy.slot.start_at.isoformat(),
             }
         },

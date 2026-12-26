@@ -1,21 +1,18 @@
 """Suíte de contrato de `AppointmentRepository` (`application/ports.py`), independente
 de adaptador.
 
-Não é um módulo `test_*`: não roda sozinho. Cada adaptador (Postgres aqui, a futura
-implementação em memória do B1) chama `assert_appointment_repository_contract` com uma
-instância sua, vazia. Rodar a MESMA suíte contra os dois é a prova de paridade de
-comportamento pedida pelo critério de aceite deste ticket (B3) — sem repetir os
-asserts por adaptador, e sem o B1 precisar esperar o B3 (ou vice-versa) para ter sua
-própria suíte local.
+Não é um módulo `test_*`: não roda sozinho. Cada adaptador (Postgres, B3; e
+`InMemoryAppointmentRepository`, B1) chama `assert_appointment_repository_contract`
+com uma instância sua, vazia. Rodar a MESMA suíte contra os dois é a prova de paridade
+de comportamento pedida pelo critério de aceite deste ticket (B3) — ver
+`tests/unit/infrastructure/test_repository_contract_parity.py` (B1) e
+`tests/integration/postgres/test_appointment_repository.py` (B3).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
-from barber_demo.application.exceptions import AppointmentConflictError
 from barber_demo.application.ports import AppointmentRepository
 from barber_demo.domain.appointment import Appointment, AppointmentStatus
 from barber_demo.domain.slot import Slot
@@ -43,7 +40,16 @@ def _appointment(
 
 
 def assert_appointment_repository_contract(repo: AppointmentRepository) -> None:
-    """Assume `repo` vazio (sem agendamentos). Deixa `repo` sujo ao final."""
+    """Assume `repo` vazio (sem agendamentos). Deixa `repo` sujo ao final.
+
+    NÃO cobre rejeição de horário sobreposto em `add()`: por `ports.py`, "a regra de
+    não sobrepor horários é do caso de uso (B1) usando find_overlapping, não deste
+    port" — e de fato `InMemoryAppointmentRepository` (B1) não valida nada em `add()`.
+    Só o adaptador Postgres (B3) impõe isso também na própria escrita, como reforço
+    contra corrida entre processos que o `find_overlapping` do caso de uso sozinho não
+    fecha; esse comportamento extra é testado à parte, só para Postgres, em
+    `tests/integration/postgres/test_appointment_repository.py`.
+    """
 
     # get() de id desconhecido não existe.
     assert repo.get("does-not-exist") is None
@@ -77,13 +83,6 @@ def assert_appointment_repository_contract(repo: AppointmentRepository) -> None:
     assert [a.id for a in repo.list_for_customer("Jamie Demo")] == ["contract-2"]
     assert list(repo.list_for_customer("Nobody")) == []
 
-    # add() com slot sobreposto a um agendamento ainda booked ("contract-1") é
-    # rejeitado — tem que vir ANTES de cancelá-lo, senão não sobra nada booked ali.
-    conflicting = _appointment("contract-3", start_at=_START + timedelta(minutes=10))
-    with pytest.raises(AppointmentConflictError):
-        repo.add(conflicting)
-    assert repo.get("contract-3") is None
-
     # add() é upsert por id: é assim que Appointment.with_status() é persistido.
     cancelled = first.with_status(AppointmentStatus.CANCELLED)
     repo.add(cancelled)
@@ -92,8 +91,3 @@ def assert_appointment_repository_contract(repo: AppointmentRepository) -> None:
     assert refetched.status is AppointmentStatus.CANCELLED
     # Um agendamento cancelado libera o horário: não aparece mais como overlapping.
     assert list(repo.find_overlapping(overlapping_slot)) == []
-
-    # ...e agora o MESMO slot de "contract-3", antes rejeitado, é aceito: o horário
-    # de "contract-1" foi liberado pelo cancelamento acima.
-    repo.add(conflicting)
-    assert repo.get("contract-3") is not None

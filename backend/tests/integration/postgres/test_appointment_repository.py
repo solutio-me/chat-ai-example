@@ -20,10 +20,41 @@ pytestmark = pytest.mark.integration
 
 
 def test_contract(db_pool: ConnectionPool) -> None:
-    """Mesma suíte de comportamento que a futura implementação em memória do B1
-    também deve satisfazer — ver `tests/contract/appointment_repository_contract.py`.
+    """Mesma suíte de comportamento que `InMemoryAppointmentRepository` (B1) também
+    satisfaz — ver `tests/contract/appointment_repository_contract.py` e
+    `tests/unit/infrastructure/test_repository_contract_parity.py`.
     """
     assert_appointment_repository_contract(PostgresAppointmentRepository(db_pool))
+
+
+def test_add_rejects_overlapping_booked_slot(db_pool: ConnectionPool) -> None:
+    """Só do Postgres (não está na suíte de contrato compartilhada): `add()` recusa um
+    slot que colide com outro ainda `booked`, traduzindo a `ExclusionViolation` da
+    constraint em `AppointmentConflictError` — reforço que `InMemoryAppointmentRepository`
+    (B1) não precisa ter, porque só o Postgres corre risco de corrida entre processos.
+    """
+    repo = PostgresAppointmentRepository(db_pool)
+    start_at = datetime(2026, 6, 21, 15, 0, tzinfo=UTC)
+    booked = Appointment(
+        id="booked-1",
+        customer_name="Alex Demo",
+        service_id="haircut",
+        slot=Slot(start_at=start_at, end_at=start_at + timedelta(minutes=30)),
+    )
+    repo.add(booked)
+
+    conflicting = Appointment(
+        id="conflicting-1",
+        customer_name="Jamie Demo",
+        service_id="haircut",
+        slot=Slot(
+            start_at=start_at + timedelta(minutes=10),
+            end_at=start_at + timedelta(minutes=40),
+        ),
+    )
+    with pytest.raises(AppointmentConflictError):
+        repo.add(conflicting)
+    assert repo.get("conflicting-1") is None
 
 
 def test_concurrent_booking_only_one_wins(db_pool: ConnectionPool) -> None:

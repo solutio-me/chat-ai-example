@@ -31,12 +31,19 @@ CREATE INDEX IF NOT EXISTS idx_appointments_customer_name ON appointments (custo
 
 CREATE TABLE IF NOT EXISTS handoffs (
     id TEXT PRIMARY KEY,
+    -- Chave de deduplicação do caso de uso (B2) é session_id, nunca customer_name:
+    -- texto livre que duas sessões diferentes podem compartilhar (domain/handoff.py).
+    session_id TEXT NOT NULL,
     customer_name TEXT NOT NULL,
     reason TEXT NOT NULL
         CHECK (reason IN ('refund', 'complaint', 'cancellation_out_of_policy', 'other')),
+    -- reason_raw e context nunca aparecem no HandoffCard da API (contrato A0), só no
+    -- registro interno — ver docstring de Handoff (domain/handoff.py).
+    reason_raw TEXT NOT NULL,
     summary TEXT NOT NULL,
+    context TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('open', 'resolved'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_handoffs_customer_status ON handoffs (customer_name, status);
+CREATE INDEX IF NOT EXISTS idx_handoffs_session_status ON handoffs (session_id, status);

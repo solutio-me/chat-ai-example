@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from psycopg_pool import ConnectionPool
 
+from barber_demo.domain.scheduling.catalog import BARBER_HOUSE_SERVICES
 from barber_demo.infrastructure.config import Settings
 from barber_demo.infrastructure.postgres.seed import (
-    SEED_SERVICES,
     SEEDED_BUSY_APPOINTMENT_ID,
     seed_busy_tomorrow_appointment,
     seed_services,
@@ -39,5 +39,5 @@ def test_seed_is_idempotent(db_pool: ConnectionPool) -> None:
         assert row is not None
         (busy_count,) = row
 
-    assert services_count == len(SEED_SERVICES)
+    assert services_count == len(BARBER_HOUSE_SERVICES)
     assert busy_count == 1
