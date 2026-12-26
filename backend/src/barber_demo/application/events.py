@@ -31,10 +31,14 @@ class TokenEvent:
 
 @dataclass(frozen=True, slots=True)
 class ToolEvent:
-    """O agente chamou (ou terminou de chamar) uma ferramenta."""
+    """O agente chamou (ou terminou de chamar) uma ferramenta.
+
+    `status` usa os valores do contrato congelado por A0 (`docs/api-contract.md` §1.5):
+    "running" (corrigido de "started", nome usado no rascunho do B0, antes do contrato).
+    """
 
     name: str
-    status: Literal["started", "ok", "error"]
+    status: Literal["running", "ok", "error"]
     type: Literal["tool"] = "tool"
 
 

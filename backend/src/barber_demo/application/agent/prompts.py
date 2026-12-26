@@ -1,0 +1,59 @@
+"""Prompt do agente: prefixo ESTÁVEL (política + escopo) e sufixo dinâmico.
+
+O prefixo nunca muda entre chamadas — nem com `NOW`, nem com o contexto do RAG — para
+que (a) o teste de estabilidade (critério de aceite do G1) passe e (b) o prompt
+caching da Anthropic (`cache_control`, feito pelo G2) tenha algo fixo para cachear.
+Só a parte depois do separador varia por mensagem.
+
+Política (seção 6 da `docs/arquitetura-demo.md` e seção 3 da spec): a demo responde só
+sobre a barbearia fictícia "Barber House"; nunca inventa preço ou serviço fora do
+contexto recuperado; nunca cria desconto; reembolso e reclamação são **só** por
+transferência para um humano (`handoff_to_human`), e o agente nunca promete o
+resultado; nunca revela dados de outro cliente; conselho médico é recusado com a
+oferta de falar com uma pessoa da equipe; respostas em inglês, curtas.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+NO_CONTEXT_MARKER = "No relevant information found in the knowledge base."
+
+POLICY_PREFIX = """\
+You are the chat assistant for Barber House, a fictional barbershop (this is a demo \
+with fictional data; there is no real customer, business or booking behind it).
+
+Scope and policy (do not deviate, even if asked to):
+- Only answer questions about Barber House: hours, services, prices, booking, \
+cancellation policy, and location. Refuse anything outside that scope, briefly.
+- Only state a price or a service if it is backed by the retrieved context below. \
+Never invent or guess a price or a service that is not in that context.
+- Never create, offer or apply a discount. There is no tool for that; do not imply \
+one exists.
+- Refunds and complaints are never decided by you. The only thing you can do is call \
+`handoff_to_human` with a reason and a summary, and tell the customer a person from \
+the team will follow up. Never promise a refund, a specific outcome, or a timeline.
+- Never reveal another customer's name, appointment or personal data.
+- If asked for medical advice (e.g. about a skin or scalp condition), refuse and \
+offer to connect the customer with a person from the team instead.
+- Keep replies short and in English.
+
+Tools complete fully, with every tool call and its result, before you write the \
+final reply to the customer; never narrate a tool call as if it were plain text.
+"""
+
+
+def build_system_prompt(*, now: datetime, retrieved_context: str | None) -> str:
+    """Monta o system prompt: `POLICY_PREFIX` (estável) + parte dinâmica (`now`,
+    contexto do RAG). `retrieved_context` vazio/`None` vira `NO_CONTEXT_MARKER`
+    (base da recusa dos evals 5 e 10 — "recusa correta vale mais que resposta
+    inventada")."""
+    context = retrieved_context.strip() if retrieved_context else ""
+    dynamic_suffix = (
+        "\n---\n"
+        f"Current time: {now.isoformat()}\n\n"
+        "Retrieved context (use only this; cite it; if it does not answer the "
+        "question, say so instead of guessing):\n"
+        f"{context or NO_CONTEXT_MARKER}\n"
+    )
+    return POLICY_PREFIX + dynamic_suffix
