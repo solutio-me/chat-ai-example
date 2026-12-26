@@ -10,16 +10,20 @@ longo o bastante para passar do mínimo cacheável dos modelos correntes (512 to
 from __future__ import annotations
 
 import os
+import uuid
 
 import pytest
 
 from barber_demo.application.llm import LlmMessage
 from barber_demo.infrastructure.anthropic.client import AnthropicLlmClient
 
+# O sufixo com um uuid por execução dá a cada rodada do teste seu próprio namespace de
+# cache: sem ele, duas rodadas seguidas dentro da TTL do cache (~5 min) reusam o cache
+# da rodada anterior e a 1ª chamada desta rodada aparenta nunca ter criado cache.
 _STABLE_SYSTEM_PREFIX = (
     "Você é o atendente fictício da Barber House, uma barbearia de demonstração. "
     "Responda sempre em inglês, em poucas frases, com tom cordial e profissional. "
-) * 300  # bem acima do maior mínimo cacheável documentado (4096 tokens, modelos mais antigos).
+) * 300 + f" Execução de teste: {uuid.uuid4()}."  # bem acima do mínimo cacheável (4096 tokens).
 
 
 def _skip_without_credentials() -> tuple[str, str]:
