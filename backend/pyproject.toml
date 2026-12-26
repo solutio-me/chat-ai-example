@@ -106,6 +106,7 @@ asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
   "integration: toca um Postgres real; pula (skip) se o banco não estiver acessível.",
+  "live: chama a API real da Anthropic (precisa de ANTHROPIC_API_KEY/ANTHROPIC_MODEL; pula sem eles)",
 ]
 
 # Contrato de camadas da Clean Architecture: domain não pode importar application,
