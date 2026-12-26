@@ -1,0 +1,174 @@
+"""Testes de `ToolRegistry.call("handoff_to_human", ...)` (ticket G3): `session_id`,
+`customer_name` e `recent_context` vêm sempre de `ToolContext` (injetado fora do
+controle do modelo), nunca de `arguments` — nota da implementação de B2 registrada no
+ticket.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from barber_demo.application.events import HandoffEvent
+from barber_demo.application.handoff import HandOffToHuman
+from barber_demo.application.scheduling import BookAppointment, CancelAppointment, GetFreeSlots
+from barber_demo.application.tools import ToolContext, ToolRegistry
+from barber_demo.domain.scheduling import BusinessCalendar
+from barber_demo.infrastructure.handoff_repository import InMemoryHandoffRepository
+from barber_demo.infrastructure.scheduling import (
+    InMemoryAppointmentRepository,
+    InMemoryServiceCatalog,
+)
+
+_TZ = UTC
+_NOW = datetime(2026, 6, 18, 13, 0, tzinfo=_TZ)
+_VALID_SUMMARY = "Customer asks for a refund over a bad haircut from last week."
+
+
+class _FixedClock:
+    def now(self) -> datetime:
+        return _NOW
+
+
+class _RecordingPublisher:
+    def __init__(self) -> None:
+        self.published: list[tuple[str, object]] = []
+
+    def publish(self, session_id: str, event: object) -> None:
+        self.published.append((session_id, event))
+
+
+def _registry(
+    publisher: _RecordingPublisher, repository: InMemoryHandoffRepository
+) -> ToolRegistry:
+    catalog = InMemoryServiceCatalog()
+    appointment_repository = InMemoryAppointmentRepository()
+    clock = _FixedClock()
+    calendar = BusinessCalendar(tz=ZoneInfo("America/Phoenix"))
+    return ToolRegistry(
+        get_free_slots=GetFreeSlots(
+            catalog=catalog, repository=appointment_repository, clock=clock, calendar=calendar
+        ),
+        book_appointment=BookAppointment(
+            catalog=catalog, repository=appointment_repository, clock=clock, calendar=calendar
+        ),
+        cancel_appointment=CancelAppointment(repository=appointment_repository, clock=clock),
+        handoff_to_human=HandOffToHuman(repository=repository, publisher=publisher, clock=clock),
+    )
+
+
+def test_handoff_uses_the_injected_session_identity_not_model_arguments() -> None:
+    publisher = _RecordingPublisher()
+    registry = _registry(publisher, InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {
+            "reason": "refund",
+            "summary": _VALID_SUMMARY,
+            # Um provider poderia enviar campos extras; o schema não os oferece, e o
+            # registro nunca os usa para decidir identidade.
+            "session_id": "attacker-session",
+            "customer_name": "Someone Else",
+        },
+        context=ToolContext(
+            session_id="session-1",
+            customer_name="Alex Demo",
+            recent_context="Customer: my last haircut was bad, I want my money back.",
+        ),
+    )
+
+    assert result.ok is True
+    assert result.data["status"] == "queued"
+    assert "handoff_id" in result.data
+
+    assert len(publisher.published) == 1
+    session_id, event = publisher.published[0]
+    assert session_id == "session-1"
+    assert isinstance(event, HandoffEvent)
+    assert event.card["customer_name"] == "Alex Demo"
+
+
+def test_repeated_call_in_the_same_session_is_reused_not_duplicated() -> None:
+    publisher = _RecordingPublisher()
+    repository = InMemoryHandoffRepository()
+    registry = _registry(publisher, repository)
+    context = ToolContext(session_id="session-1", customer_name="Alex Demo")
+
+    first = registry.call(
+        "handoff_to_human", {"reason": "refund", "summary": _VALID_SUMMARY}, context=context
+    )
+    second = registry.call(
+        "handoff_to_human", {"reason": "refund", "summary": _VALID_SUMMARY}, context=context
+    )
+
+    assert first.ok is True and second.ok is True
+    assert first.data["handoff_id"] == second.data["handoff_id"]
+    assert second.data.get("reused") is True
+    assert len(publisher.published) == 1
+
+
+def test_unknown_reason_text_still_queues_without_raising() -> None:
+    registry = _registry(_RecordingPublisher(), InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "not a known category", "summary": _VALID_SUMMARY},
+        context=ToolContext(session_id="session-1", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is True
+
+
+def test_empty_summary_is_rejected_with_the_contract_error_code() -> None:
+    registry = _registry(_RecordingPublisher(), InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "refund", "summary": "  "},
+        context=ToolContext(session_id="session-1", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is False
+    assert result.error == "empty_summary"
+
+
+def test_too_short_summary_is_rejected_with_the_contract_error_code() -> None:
+    registry = _registry(_RecordingPublisher(), InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "refund", "summary": "too short"},
+        context=ToolContext(session_id="session-1", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is False
+    assert result.error == "empty_summary"
+
+
+def test_missing_session_identity_never_raises_and_never_calls_the_use_case() -> None:
+    publisher = _RecordingPublisher()
+    registry = _registry(publisher, InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "refund", "summary": _VALID_SUMMARY},
+        context=ToolContext(session_id="session-1"),  # sem customer_name
+    )
+
+    assert result.ok is False
+    assert result.error == "missing_execution_context"
+    assert publisher.published == []
+
+
+def test_rejects_malformed_summary_argument_without_raising() -> None:
+    registry = _registry(_RecordingPublisher(), InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "refund", "summary": 12345},
+        context=ToolContext(session_id="session-1", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is False
+    assert result.error == "invalid_arguments"
