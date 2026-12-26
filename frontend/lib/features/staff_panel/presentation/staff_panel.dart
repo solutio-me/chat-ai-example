@@ -212,11 +212,11 @@ class _HandoffSectionState extends ConsumerState<_HandoffSection>
               ),
           ],
         ),
-        AsyncValue(:final Object error) when !handoffs.isLoading => _ErrorState(
+        AsyncValue(hasError: true) when !handoffs.isLoading => _ErrorState(
           id: StaffPanelIds.handoffsError,
+          retryId: StaffPanelIds.handoffsRetry,
           message: 'Could not load the handoffs.',
           onRetry: () => ref.invalidate(handoffQueueProvider),
-          error: error,
         ),
         _ => const _Loading(),
       },
@@ -224,6 +224,18 @@ class _HandoffSectionState extends ConsumerState<_HandoffSection>
   }
 
   /// The customer's soonest standing booking, as context for the staff.
+  ///
+  /// The frozen contract has no `context` field on `HandoffCard`
+  /// (`docs/api-contract.md` §3.2), so the panel derives it from the
+  /// bookings it already shows, matching on the customer name. This is a
+  /// display hint only, never an identity check (the backend keys
+  /// ownership on the session).
+  ///
+  /// The frozen contract has no `context` field on `HandoffCard`
+  /// (`docs/api-contract.md` §3.2), so the panel derives it from the
+  /// bookings it already shows, matching on the customer name. This is a
+  /// display hint only, never an identity check (the backend keys
+  /// ownership on the session).
   static AppointmentCard? _bookingOf(
     HandoffCard handoff,
     List<AppointmentCard> bookings,
@@ -295,11 +307,11 @@ class _BookingSectionState extends ConsumerState<_BookingSection>
               ),
           ],
         ),
-        AsyncValue(:final Object error) when !bookings.isLoading => _ErrorState(
+        AsyncValue(hasError: true) when !bookings.isLoading => _ErrorState(
           id: StaffPanelIds.appointmentsError,
+          retryId: StaffPanelIds.appointmentsRetry,
           message: 'Could not load the bookings.',
           onRetry: () => ref.invalidate(bookingsProvider),
-          error: error,
         ),
         _ => const _Loading(),
       },
@@ -478,17 +490,18 @@ class _EmptyState extends StatelessWidget {
 class _ErrorState extends StatelessWidget {
   const _ErrorState({
     required this.id,
+    required this.retryId,
     required this.message,
     required this.onRetry,
-    required this.error,
   });
 
   final String id;
+  final String retryId;
+
+  /// A plain message: the error itself is never shown (it may carry
+  /// technical details).
   final String message;
   final VoidCallback onRetry;
-
-  /// Kept for debugging only: never shown, it may carry technical details.
-  final Object error;
 
   @override
   Widget build(BuildContext context) {
@@ -515,7 +528,15 @@ class _ErrorState extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            TextButton(onPressed: onRetry, child: const Text('Retry')),
+            Semantics(
+              identifier: retryId,
+              button: true,
+              child: TextButton(
+                key: ValueKey(retryId),
+                onPressed: onRetry,
+                child: const Text('Retry'),
+              ),
+            ),
           ],
         ),
       ),

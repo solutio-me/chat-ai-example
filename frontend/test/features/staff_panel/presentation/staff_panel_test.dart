@@ -20,11 +20,20 @@ final class FakeStaffRepository implements StaffRepository {
   final handoffs = StreamController<List<HandoffCard>>.broadcast();
   final appointments = StreamController<List<AppointmentCard>>.broadcast();
 
-  @override
-  Stream<List<HandoffCard>> watchHandoffs() => handoffs.stream;
+  int handoffWatches = 0;
+  int appointmentWatches = 0;
 
   @override
-  Stream<List<AppointmentCard>> watchAppointments() => appointments.stream;
+  Stream<List<HandoffCard>> watchHandoffs() {
+    handoffWatches++;
+    return handoffs.stream;
+  }
+
+  @override
+  Stream<List<AppointmentCard>> watchAppointments() {
+    appointmentWatches++;
+    return appointments.stream;
+  }
 
   Future<void> close() async {
     await handoffs.close();
@@ -269,7 +278,8 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('shows an error with a retry button', (tester) async {
+    testWidgets('retries the handoffs after an error', (tester) async {
+      final handle = tester.ensureSemantics();
       await pumpPanel(tester, repository);
       repository.handoffs.addError(StateError('boom'));
       await emit(tester, repository, appointments: []);
@@ -277,7 +287,47 @@ void main() {
       expect(byId(StaffPanelIds.handoffsError), findsOneWidget);
       expect(find.text('Could not load the handoffs.'), findsOneWidget);
       expect(find.textContaining('boom'), findsNothing);
-      expect(find.text('Retry'), findsOneWidget);
+      final retry = byId(StaffPanelIds.handoffsRetry);
+      expect(retry, findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier(StaffPanelIds.handoffsRetry),
+        findsOneWidget,
+      );
+      expect(repository.handoffWatches, 1);
+
+      await tester.tap(retry);
+      await tester.pump();
+      expect(repository.handoffWatches, 2);
+      await emit(tester, repository, handoffs: [handoff()]);
+
+      expect(byId(StaffPanelIds.handoffsError), findsNothing);
+      expect(byId(StaffPanelIds.handoffCard('ho_0001')), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('retries the bookings after an error', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpPanel(tester, repository);
+      repository.appointments.addError(StateError('boom'));
+      await emit(tester, repository, handoffs: []);
+
+      expect(byId(StaffPanelIds.appointmentsError), findsOneWidget);
+      expect(find.text('Could not load the bookings.'), findsOneWidget);
+      final retry = byId(StaffPanelIds.appointmentsRetry);
+      expect(
+        find.bySemanticsIdentifier(StaffPanelIds.appointmentsRetry),
+        findsOneWidget,
+      );
+      expect(repository.appointmentWatches, 1);
+
+      await tester.tap(retry);
+      await tester.pump();
+      expect(repository.appointmentWatches, 2);
+      await emit(tester, repository, appointments: [booking()]);
+
+      expect(byId(StaffPanelIds.appointmentsError), findsNothing);
+      expect(byId(StaffPanelIds.appointmentCard('apt_0001')), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('exposes the automation ids to the semantics tree', (

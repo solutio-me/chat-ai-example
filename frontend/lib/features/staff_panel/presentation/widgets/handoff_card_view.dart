@@ -29,6 +29,9 @@ class HandoffCardView extends StatelessWidget {
   final BusinessTime businessTime;
 
   /// The customer's booking, when they have one (context for the staff).
+  ///
+  /// Derived by the panel from the bookings list: the contract's
+  /// `HandoffCard` carries no context of its own.
   final AppointmentCard? booking;
 
   /// Whether the handoff just arrived (highlighted).

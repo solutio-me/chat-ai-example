@@ -18,6 +18,9 @@ abstract final class StaffPanelIds {
   /// Shown when the handoff queue could not be loaded.
   static const handoffsError = 'handoffs-error';
 
+  /// The "Retry" button of the handoff error state.
+  static const handoffsRetry = 'handoffs-retry';
+
   /// The list of bookings, once it has at least one card.
   static const appointmentList = 'appointment-list';
 
@@ -26,6 +29,9 @@ abstract final class StaffPanelIds {
 
   /// Shown when the bookings could not be loaded.
   static const appointmentsError = 'appointments-error';
+
+  /// The "Retry" button of the bookings error state.
+  static const appointmentsRetry = 'appointments-retry';
 
   /// The card of one handoff, such as `handoff-card-ho_0001`.
   static String handoffCard(String handoffId) => 'handoff-card-$handoffId';
