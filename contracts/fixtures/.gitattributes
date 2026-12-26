@@ -1,0 +1,3 @@
+# Fixtures golden: preservar os bytes exatos, sem conversão de fim de linha.
+# O caso de borda do parser SSE usa CRLF de propósito (framing_edgecases.sse).
+*.sse -text

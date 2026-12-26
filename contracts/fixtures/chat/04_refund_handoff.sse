@@ -1,0 +1,30 @@
+event: typing
+data: {}
+
+event: tool
+data: {"name": "handoff_to_human", "status": "running"}
+
+event: tool
+data: {"name": "handoff_to_human", "status": "ok"}
+
+event: handoff
+data: {"card": {"handoff_id": "ho_0001", "customer_name": "Alex Demo", "reason": "refund", "summary": "Customer Alex Demo requests a refund, citing a bad previous visit. Has a haircut booked for Fri Jun 19, 3:00 PM. Needs a staff decision on the refund.", "created_at": "2026-06-18T13:00:05-07:00", "status": "queued"}}
+
+event: token
+data: {"text": "I'm sorry to hear that. "}
+
+event: token
+data: {"text": "I can't process refunds myself, "}
+
+event: token
+data: {"text": "but I've passed this to Sam "}
+
+event: token
+data: {"text": "on our team, "}
+
+event: token
+data: {"text": "who'll follow up with you shortly."}
+
+event: done
+data: {}
+

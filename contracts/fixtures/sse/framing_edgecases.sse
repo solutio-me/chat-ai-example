@@ -1,0 +1,11 @@
+: heartbeat
+
+event: token
+data: {"text":
+data:  "multi-line framing"}
+
+:keep-alive
+
+event: done
+data: {}
+

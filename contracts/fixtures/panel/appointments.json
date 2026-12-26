@@ -1,0 +1,13 @@
+{
+  "appointments": [
+    {
+      "confirmation_id": "apt_0001",
+      "customer_name": "Alex Demo",
+      "service": "Haircut",
+      "start_at": "2026-06-19T15:00:00-07:00",
+      "end_at": "2026-06-19T15:30:00-07:00",
+      "price_usd": 25,
+      "status": "booked"
+    }
+  ]
+}

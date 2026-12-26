@@ -1,0 +1,4 @@
+[
+  { "event": "token", "data": { "text": "multi-line framing" } },
+  { "event": "done", "data": {} }
+]

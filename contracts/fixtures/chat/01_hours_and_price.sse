@@ -1,0 +1,21 @@
+event: typing
+data: {}
+
+event: token
+data: {"text": "On Saturdays we're open "}
+
+event: token
+data: {"text": "from 9 AM to 3 PM. "}
+
+event: token
+data: {"text": "A haircut is $25 "}
+
+event: token
+data: {"text": "(30 minutes). "}
+
+event: token
+data: {"text": "Anything else I can help with?"}
+
+event: done
+data: {}
+

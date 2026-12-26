@@ -1,0 +1,19 @@
+[
+  { "event": "typing", "data": {} },
+  { "event": "tool", "data": { "name": "book_appointment", "status": "running" } },
+  { "event": "tool", "data": { "name": "book_appointment", "status": "ok" } },
+  { "event": "appointment", "data": { "card": {
+    "confirmation_id": "apt_0001",
+    "customer_name": "Alex Demo",
+    "service": "Haircut",
+    "start_at": "2026-06-19T15:00:00-07:00",
+    "end_at": "2026-06-19T15:30:00-07:00",
+    "price_usd": 25,
+    "status": "booked"
+  } } },
+  { "event": "token", "data": { "text": "You're booked, Alex! " } },
+  { "event": "token", "data": { "text": "Haircut tomorrow at 3:00 PM " } },
+  { "event": "token", "data": { "text": "for $25. " } },
+  { "event": "token", "data": { "text": "See you then!" } },
+  { "event": "done", "data": {} }
+]

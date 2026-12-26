@@ -1,0 +1,12 @@
+event: typing
+data: {}
+
+event: token
+data: {"text": "You're welcome! "}
+
+event: token
+data: {"text": "See you tomorrow."}
+
+event: done
+data: {}
+
