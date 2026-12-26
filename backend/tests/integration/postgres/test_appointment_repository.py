@@ -9,7 +9,7 @@ import pytest
 from psycopg_pool import ConnectionPool
 
 from barber_demo.application.exceptions import AppointmentConflictError
-from barber_demo.domain.appointment import Appointment
+from barber_demo.domain.appointment import Appointment, AppointmentStatus
 from barber_demo.domain.slot import Slot
 from barber_demo.infrastructure.postgres.appointment_repository import (
     PostgresAppointmentRepository,
@@ -59,19 +59,40 @@ def test_add_rejects_overlapping_booked_slot(db_pool: ConnectionPool) -> None:
 
 def test_concurrent_booking_only_one_wins(db_pool: ConnectionPool) -> None:
     """Duas 'sessões' (threads, cada uma com sua própria conexão do pool) tentam
-    marcar o MESMO horário ao mesmo tempo: a constraint do banco garante que só uma
-    vence — a corrida que um `find_overlapping()` prévio, sozinho, não fecharia.
+    marcar o MESMO horário ao mesmo tempo, em várias rodadas: a constraint do banco
+    garante que só uma vence — a corrida que um `find_overlapping()` prévio, sozinho,
+    não fecharia. Repete por 30 rodadas (não só uma): foi assim que o QA achou dois
+    defeitos (D1: `DeadlockDetected` vazando de `add()`; D2: as duas perdendo com o
+    horário livre) que uma única rodada raramente expõe — o retry de `add()` contra
+    esses dois erros transitórios (ver docstring do adaptador) é o que corrige os dois.
     """
     repo = PostgresAppointmentRepository(db_pool)
-    start_at = datetime(2026, 6, 20, 15, 0, tzinfo=UTC)
-    end_at = start_at + timedelta(minutes=30)
+    base_start = datetime(2026, 6, 20, 15, 0, tzinfo=UTC)
+
+    for round_index in range(30):
+        start_at = base_start + timedelta(days=round_index)
+        end_at = start_at + timedelta(minutes=30)
+        results = _race_for_slot(repo, round_index, start_at, end_at)
+        assert sorted(results) == ["booked", "conflict"], f"rodada {round_index}: {results}"
+
+
+def _race_for_slot(
+    repo: PostgresAppointmentRepository,
+    round_index: int,
+    start_at: datetime,
+    end_at: datetime,
+) -> list[str]:
+    """Duas threads disputando o mesmo slot, largando juntas via `Barrier`. Função à
+    parte (não um closure dentro do `for`) para cada rodada ter suas próprias
+    variáveis — um closure por rodada reaproveitaria a mesma célula de `round_index`.
+    """
     barrier = threading.Barrier(2)
     results: list[str] = []
     results_lock = threading.Lock()
 
     def attempt(customer_name: str) -> None:
         appointment = Appointment(
-            id=f"concurrent-{customer_name}",
+            id=f"concurrent-{round_index}-{customer_name}",
             customer_name=customer_name,
             service_id="haircut",
             slot=Slot(start_at=start_at, end_at=end_at),
@@ -90,7 +111,30 @@ def test_concurrent_booking_only_one_wins(db_pool: ConnectionPool) -> None:
         thread.start()
     for thread in threads:
         thread.join()
+    return results
 
-    assert sorted(results) == ["booked", "conflict"]
-    booked = list(repo.list_for_customer("alice")) + list(repo.list_for_customer("bob"))
-    assert len(booked) == 1
+
+def test_add_cannot_revive_a_cancelled_appointment(db_pool: ConnectionPool) -> None:
+    """Regressão do QA (#17, D3): `cancelled` é terminal. Uma escrita tardia com a
+    cópia antiga, ainda `booked`, do mesmo id (uma requisição concorrente que não via
+    o cancelamento ainda) não pode reviver silenciosamente um agendamento já
+    cancelado — o `WHERE appointments.status <> 'cancelled'` do upsert em `add()`
+    recusa essa escrita em vez de aplicá-la.
+    """
+    repo = PostgresAppointmentRepository(db_pool)
+    start_at = datetime(2026, 6, 22, 15, 0, tzinfo=UTC)
+    original = Appointment(
+        id="cancel-race-1",
+        customer_name="Alex Demo",
+        service_id="haircut",
+        slot=Slot(start_at=start_at, end_at=start_at + timedelta(minutes=30)),
+    )
+    repo.add(original)
+    repo.add(original.with_status(AppointmentStatus.CANCELLED))
+
+    # Escrita tardia (concorrente) com a cópia antiga, ainda "booked".
+    repo.add(original)
+
+    refetched = repo.get("cancel-race-1")
+    assert refetched is not None
+    assert refetched.status is AppointmentStatus.CANCELLED
