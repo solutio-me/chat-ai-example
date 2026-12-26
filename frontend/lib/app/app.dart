@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
-import '../features/chat/presentation/chat_placeholder.dart';
+import '../features/chat/presentation/chat_screen.dart';
 import '../features/staff_panel/presentation/staff_panel_placeholder.dart';
 import 'shell.dart';
 
@@ -17,7 +17,7 @@ class BarberHouseApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       home: const AppShell(
-        chat: ChatPlaceholder(),
+        chat: ChatScreen(),
         staffPanel: StaffPanelPlaceholder(),
       ),
     );

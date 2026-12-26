@@ -19,9 +19,35 @@ abstract final class AutomationIds {
   /// The staff panel area (right, or bottom when stacked).
   static const staffPanel = 'staff-panel';
 
-  /// Reserved for F2: the message text field.
+  /// The message text field of the chat.
   static const chatInput = 'chat-input';
 
-  /// Reserved for F2: the send button.
+  /// The send button of the chat.
   static const chatSend = 'chat-send';
+
+  /// The scrolling list of chat messages.
+  static const chatMessages = 'chat-messages';
+
+  /// The "typing..." indicator shown while the agent works.
+  static const chatTyping = 'chat-typing';
+
+  /// The inline error shown when a reply fails.
+  static const chatError = 'chat-error';
+
+  /// The "Try again" button of the inline error.
+  static const chatRetry = 'chat-retry';
+
+  /// The [n]th customer bubble, counted from 1.
+  static String customerMessage(int n) => 'chat-customer-message-$n';
+
+  /// The [n]th agent bubble, counted from 1. Read the latest reply with
+  /// `[...document.querySelectorAll('[flt-semantics-identifier^="chat-agent-message-"]')].at(-1)`.
+  static String agentMessage(int n) => 'chat-agent-message-$n';
+
+  /// The booking confirmation card of [confirmationId] (`apt_0001`).
+  static String appointmentCard(String confirmationId) =>
+      'chat-appointment-$confirmationId';
+
+  /// The "passed to our team" notice of [handoffId] (`ho_0001`).
+  static String handoffNotice(String handoffId) => 'chat-handoff-$handoffId';
 }
