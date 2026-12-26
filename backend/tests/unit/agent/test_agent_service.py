@@ -8,16 +8,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fakes import (
-    FixedClock,
-    RaisingLlmClient,
-    RaisingRetriever,
-    RaisingToolExecutor,
-    RecordingToolExecutor,
-    ScriptedLlmClient,
-    ScriptedRetriever,
-)
-
 from barber_demo.application.agent.conversation import InMemoryConversationStore
 from barber_demo.application.agent.prompts import NO_CONTEXT_MARKER, POLICY_PREFIX
 from barber_demo.application.agent.service import AgentService
@@ -34,6 +24,15 @@ from barber_demo.application.llm import LlmResponse, ToolCall, ToolResult
 from barber_demo.application.ports import LlmClient, Retriever, ToolExecutor
 from barber_demo.domain.kb_chunk import KbChunk
 from barber_demo.domain.retrieval_result import RetrievalResult
+from fakes import (
+    FixedClock,
+    RaisingLlmClient,
+    RaisingRetriever,
+    RaisingToolExecutor,
+    RecordingToolExecutor,
+    ScriptedLlmClient,
+    ScriptedRetriever,
+)
 
 _NOW = datetime(2026, 6, 18, 13, 0, tzinfo=UTC)
 
