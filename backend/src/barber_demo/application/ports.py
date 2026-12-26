@@ -55,12 +55,13 @@ class ServiceCatalog(Protocol):
 
 @runtime_checkable
 class HandoffRepository(Protocol):
-    """Persistência de `Handoff`. Evitar duplicatas por cliente é regra do caso de uso
-    (B2) usando `find_open_for_customer`, não deste port."""
+    """Persistência de `Handoff`. Evitar duplicatas por sessão é regra do caso de uso
+    (B2) usando `find_open_for_session`, não deste port. A chave é `session_id`, nunca
+    `customer_name`: é texto livre que duas sessões diferentes podem compartilhar."""
 
     def add(self, handoff: Handoff) -> None: ...
 
-    def find_open_for_customer(self, customer_name: str) -> Handoff | None: ...
+    def find_open_for_session(self, session_id: str) -> Handoff | None: ...
 
     def list_open(self) -> Sequence[Handoff]: ...
 

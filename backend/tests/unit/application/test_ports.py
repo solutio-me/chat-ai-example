@@ -52,7 +52,7 @@ class _FakeServiceCatalog:
 
 class _FakeHandoffRepository:
     def add(self, handoff: object) -> None: ...
-    def find_open_for_customer(self, customer_name: str) -> object | None:
+    def find_open_for_session(self, session_id: str) -> object | None:
         return None
 
     def list_open(self) -> list[object]:
