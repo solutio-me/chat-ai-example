@@ -100,11 +100,14 @@ class LlmClient(Protocol):
     tipos de `application.llm`, não o formato bruto do SDK: o adaptador de G2 traduz
     para/do formato da Anthropic, o resto do código só conhece `LlmMessage`/`LlmResponse`.
 
-    `system` carrega o prefixo estável (política + escopo) separado de `messages`, pois
-    é exatamente o que G2 marca com `cache_control` para o prompt caching funcionar
-    (o SDK da Anthropic trata `system` como um parâmetro à parte, não uma mensagem).
-    Acrescentado pelo G1 (#20): o rascunho do B0 não previa onde o prefixo estável
-    entraria na chamada.
+    `system` carrega o prefixo estável (política + escopo), separado de `messages`
+    porque é exatamente esse texto que o adaptador de G2 marca com `cache_control`
+    para o prompt caching funcionar (o SDK da Anthropic trata `system` como um
+    parâmetro à parte, não uma mensagem). Acrescentado pelo G1 (#20): o rascunho do
+    B0 não previa onde o prefixo estável entraria na chamada.
+
+    Erros vão como `application.llm.LlmError` (e subclasses), nunca a exceção crua do
+    SDK: quem chama este port não deve depender de `infrastructure.anthropic`.
     """
 
     def complete(

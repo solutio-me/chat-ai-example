@@ -66,3 +66,34 @@ class ToolResult:
     ok: bool
     data: Mapping[str, Any] = field(default_factory=dict)
     error: str | None = None
+
+
+class LlmError(Exception):
+    """Base de todo erro que `LlmClient.complete` pode levantar (G2).
+
+    O port fica em `application`, não em `infrastructure`: quem chama `complete`
+    (G1, evals) catura estes tipos sem depender do adaptador Anthropic concreto —
+    só `infrastructure/anthropic/` importa o SDK e traduz suas exceções para estas.
+    Nenhuma mensagem aqui deve ecoar a chave de API, mesmo que a exceção de origem
+    a carregasse em `request`/`response` crus (nunca interpolados nesta camada).
+    """
+
+
+class LlmConfigurationError(LlmError):
+    """O adaptador foi construído com configuração inválida (ex.: modelo vazio)."""
+
+
+class LlmAuthenticationError(LlmError):
+    """A credencial usada para chamar o modelo é inválida ou foi revogada."""
+
+
+class LlmRateLimitedError(LlmError):
+    """O provedor recusou a chamada por limite de taxa (HTTP 429)."""
+
+
+class LlmServiceUnavailableError(LlmError):
+    """O provedor falhou de forma transitória (5xx, sobrecarga, conexão)."""
+
+
+class LlmTimeoutError(LlmError):
+    """A chamada ao modelo não respondeu dentro do tempo configurado."""
