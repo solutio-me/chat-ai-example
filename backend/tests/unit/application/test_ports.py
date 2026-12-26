@@ -86,7 +86,7 @@ class _FakeLlmClient:
 
 
 class _FakeToolExecutor:
-    def execute(self, name: str, arguments: dict[str, object]) -> ToolResult:
+    def execute(self, session_id: str, name: str, arguments: dict[str, object]) -> ToolResult:
         return ToolResult(ok=True)
 
 

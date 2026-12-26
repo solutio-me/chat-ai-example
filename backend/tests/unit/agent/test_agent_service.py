@@ -1,0 +1,490 @@
+"""Testes do loop do agente (G1): tudo com `LlmClient` roteirizado, sem rede, banco
+ou chave. Cobre os critérios de aceite do ticket #20: trajetória idêntica em 3
+execuções, prefixo de prompt estável, limite de iterações, erro de ferramenta,
+recusa sem contexto, e ausência de caminho de reembolso/desconto.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from fakes import (
+    FixedClock,
+    RaisingLlmClient,
+    RaisingRetriever,
+    RaisingToolExecutor,
+    RecordingToolExecutor,
+    ScriptedLlmClient,
+    ScriptedRetriever,
+)
+
+from barber_demo.application.agent.conversation import InMemoryConversationStore
+from barber_demo.application.agent.prompts import NO_CONTEXT_MARKER, POLICY_PREFIX
+from barber_demo.application.agent.service import AgentService
+from barber_demo.application.events import (
+    AppointmentEvent,
+    DoneEvent,
+    ErrorEvent,
+    HandoffEvent,
+    TokenEvent,
+    ToolEvent,
+    TypingEvent,
+)
+from barber_demo.application.llm import LlmResponse, ToolCall, ToolResult
+from barber_demo.application.ports import LlmClient, Retriever, ToolExecutor
+from barber_demo.domain.kb_chunk import KbChunk
+from barber_demo.domain.retrieval_result import RetrievalResult
+
+_NOW = datetime(2026, 6, 18, 13, 0, tzinfo=UTC)
+
+
+def _service(
+    *,
+    llm: LlmClient,
+    tool_executor: ToolExecutor | None = None,
+    retriever: Retriever | None = None,
+    store: InMemoryConversationStore | None = None,
+    max_tool_iterations: int = 6,
+) -> AgentService:
+    return AgentService(
+        llm=llm,
+        tool_executor=tool_executor or RecordingToolExecutor(),
+        retriever=retriever or ScriptedRetriever(results=()),
+        conversation_store=store or InMemoryConversationStore(),
+        clock=FixedClock(_NOW),
+        max_tool_iterations=max_tool_iterations,
+    )
+
+
+def test_tool_then_final_response_emits_expected_event_order() -> None:
+    tool_call = ToolCall(
+        id="call-1",
+        name="get_free_slots",
+        arguments={"date": "2026-06-19", "service": "haircut"},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="You have 3pm and 3:30pm free tomorrow."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"get_free_slots": ToolResult(ok=True, data={"slots": ["15:00", "15:30"]})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "What's free tomorrow for a haircut?"))
+
+    assert [type(event) for event in events] == [
+        TypingEvent,
+        ToolEvent,
+        ToolEvent,
+        TokenEvent,
+        DoneEvent,
+    ]
+    running, ok, token = events[1], events[2], events[3]
+    assert isinstance(running, ToolEvent) and isinstance(ok, ToolEvent)
+    assert isinstance(token, TokenEvent)
+    assert (running.name, running.status) == ("get_free_slots", "running")
+    assert (ok.name, ok.status) == ("get_free_slots", "ok")
+    assert token.text == "You have 3pm and 3:30pm free tomorrow."
+    assert tool_executor.calls == [
+        ("s1", "get_free_slots", {"date": "2026-06-19", "service": "haircut"})
+    ]
+
+
+def test_turn_without_tool_call_is_typing_token_done() -> None:
+    llm = ScriptedLlmClient([LlmResponse(text="We open at 9am.")])
+    service = _service(llm=llm)
+
+    events = list(service.respond("s1", "What time do you open?"))
+
+    assert [type(event) for event in events] == [TypingEvent, TokenEvent, DoneEvent]
+
+
+def test_tool_iteration_limit_stops_with_error_and_no_done() -> None:
+    tool_call = ToolCall(id="call-x", name="get_free_slots", arguments={})
+    llm = ScriptedLlmClient([LlmResponse(text="", tool_calls=(tool_call,)) for _ in range(10)])
+    tool_executor = RecordingToolExecutor(
+        responses={"get_free_slots": ToolResult(ok=True, data={"slots": []})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor, max_tool_iterations=3)
+
+    events = list(service.respond("s1", "loop forever"))
+
+    assert isinstance(events[0], TypingEvent)
+    error_event = events[-1]
+    assert isinstance(error_event, ErrorEvent)
+    assert error_event.code == "internal_error"
+    assert not any(isinstance(event, DoneEvent) for event in events)
+    assert len(tool_executor.calls) == 3
+
+
+def test_tool_error_is_fed_back_to_model_and_turn_still_completes() -> None:
+    tool_call = ToolCall(
+        id="call-1",
+        name="cancel_appointment",
+        arguments={"name": "Alex Demo", "date_time": "2026-06-18T14:00:00-07:00"},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="That's within 2 hours, so I'm looping in a team member."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"cancel_appointment": ToolResult(ok=False, error="within_2h")}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Cancel my 2pm today"))
+
+    tool_events = [event for event in events if isinstance(event, ToolEvent)]
+    assert [event.status for event in tool_events] == ["running", "error"]
+    assert isinstance(events[-1], DoneEvent)
+
+    second_call = llm.calls[1]
+    tool_result_message = second_call.messages[-1]
+    assert tool_result_message.role == "tool"
+    assert "within_2h" in tool_result_message.content
+
+
+def test_no_context_marker_is_injected_when_retriever_finds_nothing() -> None:
+    llm = ScriptedLlmClient([LlmResponse(text="Sorry, I don't have that information.")])
+    retriever = ScriptedRetriever(results=())
+    service = _service(llm=llm, retriever=retriever)
+
+    list(service.respond("s1", "Do you sell shampoo?"))
+
+    assert retriever.queries == ["Do you sell shampoo?"]
+    assert NO_CONTEXT_MARKER in llm.calls[0].system
+
+
+def test_retrieved_context_with_source_is_injected_when_available() -> None:
+    chunk = KbChunk(
+        id="barber-house-3",
+        source="barber-house.md#hours",
+        text="Open 9am-7pm Mon-Sat.",
+    )
+    llm = ScriptedLlmClient([LlmResponse(text="We're open 9am-7pm.")])
+    retriever = ScriptedRetriever(results=(RetrievalResult(chunk=chunk, score=0.91),))
+    service = _service(llm=llm, retriever=retriever)
+
+    list(service.respond("s1", "What are your hours?"))
+
+    assert "barber-house.md#hours" in llm.calls[0].system
+    assert "Open 9am-7pm Mon-Sat." in llm.calls[0].system
+    assert NO_CONTEXT_MARKER not in llm.calls[0].system
+
+
+def test_no_refund_or_discount_tool_path_exists() -> None:
+    """O agente não tem atalho especial para reembolso/desconto: uma ferramenta com
+    esse nome não existe no executor (G3 nunca a registra) e vira erro comum, tratado
+    como qualquer outra falha de ferramenta. O único caminho é `handoff_to_human`."""
+    tool_call = ToolCall(id="call-1", name="issue_refund", arguments={"amount_usd": 25})
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="I can't issue a refund myself; let me get a team member."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor()  # "issue_refund" não registrado -> default
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Give me a refund for my last visit"))
+
+    tool_events = [event for event in events if isinstance(event, ToolEvent)]
+    assert [event.status for event in tool_events] == ["running", "error"]
+    assert not any(isinstance(event, AppointmentEvent | HandoffEvent) for event in events)
+    assert isinstance(events[-1], DoneEvent)
+
+
+def test_successful_booking_emits_appointment_event_before_the_first_token() -> None:
+    tool_call = ToolCall(
+        id="call-1",
+        name="book_appointment",
+        arguments={
+            "name": "Alex Demo",
+            "service": "haircut",
+            "date_time": "2026-06-19T15:00:00-07:00",
+        },
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="You're booked for 3pm tomorrow."),
+        ]
+    )
+    card = {"confirmation_id": "apt_0001", "customer_name": "Alex Demo"}
+    tool_executor = RecordingToolExecutor(
+        responses={"book_appointment": ToolResult(ok=True, data=card)}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Book me a haircut for 3pm tomorrow"))
+
+    appointment_events = [event for event in events if isinstance(event, AppointmentEvent)]
+    assert len(appointment_events) == 1
+    assert appointment_events[0].card == card
+
+    token_index = next(i for i, event in enumerate(events) if isinstance(event, TokenEvent))
+    appointment_index = events.index(appointment_events[0])
+    assert appointment_index < token_index
+
+
+def test_successful_handoff_emits_handoff_event() -> None:
+    tool_call = ToolCall(
+        id="call-1",
+        name="handoff_to_human",
+        arguments={"reason": "refund", "summary": "Customer wants a refund."},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="A team member will follow up about your refund."),
+        ]
+    )
+    card = {"handoff_id": "ho_0001", "reason": "refund"}
+    tool_executor = RecordingToolExecutor(
+        responses={"handoff_to_human": ToolResult(ok=True, data=card)}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    handoff_events = [event for event in events if isinstance(event, HandoffEvent)]
+    assert len(handoff_events) == 1
+    assert handoff_events[0].card == card
+
+
+def test_trajectory_is_identical_across_three_runs() -> None:
+    def run() -> list[tuple[str, str, dict[str, object]]]:
+        tool_call_1 = ToolCall(
+            id="call-1",
+            name="get_free_slots",
+            arguments={"date": "2026-06-19", "service": "haircut"},
+        )
+        tool_call_2 = ToolCall(
+            id="call-2",
+            name="book_appointment",
+            arguments={
+                "name": "Alex Demo",
+                "service": "haircut",
+                "date_time": "2026-06-19T15:00:00-07:00",
+            },
+        )
+        llm = ScriptedLlmClient(
+            [
+                LlmResponse(text="", tool_calls=(tool_call_1,)),
+                LlmResponse(text="", tool_calls=(tool_call_2,)),
+                LlmResponse(text="All set for 3pm tomorrow."),
+            ]
+        )
+        tool_executor = RecordingToolExecutor(
+            responses={
+                "get_free_slots": ToolResult(ok=True, data={"slots": ["15:00"]}),
+                "book_appointment": ToolResult(ok=True, data={"confirmation_id": "apt_0001"}),
+            }
+        )
+        service = _service(llm=llm, tool_executor=tool_executor)
+        list(service.respond("s1", "Book me a haircut for 3pm tomorrow"))
+        return tool_executor.calls
+
+    trajectories = [run() for _ in range(3)]
+
+    assert trajectories[0] == trajectories[1] == trajectories[2]
+
+
+def test_llm_failure_emits_upstream_error_without_raising() -> None:
+    service = _service(llm=RaisingLlmClient(RuntimeError("connection reset")))
+
+    events = list(service.respond("s1", "Hi"))
+
+    assert [type(event) for event in events] == [TypingEvent, ErrorEvent]
+    error_event = events[1]
+    assert isinstance(error_event, ErrorEvent)
+    assert error_event.code == "upstream_error"
+
+
+def test_system_prefix_sent_to_llm_is_stable_across_turns() -> None:
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="We open at 9am."),
+            LlmResponse(text="A haircut is $25."),
+        ]
+    )
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "What time do you open?"))
+    list(service.respond("s1", "How much is a haircut?"))
+
+    prefix_len = len(POLICY_PREFIX)
+    assert llm.calls[0].system[:prefix_len] == POLICY_PREFIX
+    assert llm.calls[1].system[:prefix_len] == POLICY_PREFIX
+
+
+def test_session_id_is_always_forwarded_to_tool_executor_for_identity_enforcement() -> None:
+    """G1 não decide identidade: só garante que `session_id` — o canal confiável —
+    chega ao `ToolExecutor` em toda chamada, mesmo que o modelo tenha posto um
+    `customer_name` diferente nos argumentos. Quem baseia a identidade em `session_id`
+    e ignora/recusa um `customer_name` divergente é o executor real (B1/B2 via G3),
+    não este loop (mesmo ponto corrigido nas revisões de #15 e #16)."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="book_appointment",
+        arguments={"name": "Someone Else", "service": "haircut", "date_time": "..."},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="Booked."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"book_appointment": ToolResult(ok=True, data={"confirmation_id": "apt_1"})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    list(service.respond("real-session-id", "Book me a haircut"))
+
+    session_id, name, arguments = tool_executor.calls[0]
+    assert session_id == "real-session-id"
+    assert name == "book_appointment"
+    assert arguments["name"] == "Someone Else"
+
+
+def test_retriever_failure_emits_internal_error_without_raising() -> None:
+    service = _service(
+        llm=ScriptedLlmClient([LlmResponse(text="should not be reached")]),
+        retriever=RaisingRetriever(RuntimeError("pgvector unavailable")),
+    )
+
+    events = list(service.respond("s1", "What time do you open?"))
+
+    assert [type(event) for event in events] == [TypingEvent, ErrorEvent]
+    error_event = events[1]
+    assert isinstance(error_event, ErrorEvent)
+    assert error_event.code == "internal_error"
+    assert "pgvector" not in error_event.message  # nunca vaza o detalhe da exceção
+
+
+def test_tool_executor_failure_emits_internal_error_without_raising() -> None:
+    tool_call = ToolCall(id="call-1", name="get_free_slots", arguments={})
+    llm = ScriptedLlmClient([LlmResponse(text="", tool_calls=(tool_call,))])
+    service = _service(
+        llm=llm,
+        tool_executor=RaisingToolExecutor(RuntimeError("adapter bug")),
+    )
+
+    events = list(service.respond("s1", "What's free tomorrow?"))
+
+    assert [type(event) for event in events] == [TypingEvent, ToolEvent, ErrorEvent]
+    error_event = events[-1]
+    assert isinstance(error_event, ErrorEvent)
+    assert error_event.code == "internal_error"
+    assert "adapter bug" not in error_event.message
+
+
+def test_appointment_card_is_filtered_to_contract_fields() -> None:
+    """Campos fora do contrato A0 (`docs/api-contract.md` §3.1) nunca saem no SSE,
+    mesmo que `ToolResult.data` venha com algo a mais — e o caso real já tem isso:
+    `book_appointment` aninha os campos do cartão sob `"confirmation"`."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="book_appointment",
+        arguments={"name": "Alex Demo", "service": "haircut", "date_time": "..."},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="Booked."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={
+            "book_appointment": ToolResult(
+                ok=True,
+                data={
+                    "status": "booked",
+                    "confirmation": {
+                        "confirmation_id": "apt_0001",
+                        "customer_name": "Alex Demo",
+                        "service": "Haircut",
+                        "start_at": "2026-06-19T15:00:00-07:00",
+                        "end_at": "2026-06-19T15:30:00-07:00",
+                        "price_usd": 25,
+                        "status": "booked",
+                        "internal_notes": "called twice, flagged as VIP",
+                    },
+                },
+            )
+        }
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Book me a haircut"))
+
+    appointment_events = [event for event in events if isinstance(event, AppointmentEvent)]
+    assert len(appointment_events) == 1
+    card = appointment_events[0].card
+    assert "internal_notes" not in card
+    assert card == {
+        "confirmation_id": "apt_0001",
+        "customer_name": "Alex Demo",
+        "service": "Haircut",
+        "start_at": "2026-06-19T15:00:00-07:00",
+        "end_at": "2026-06-19T15:30:00-07:00",
+        "price_usd": 25,
+        "status": "booked",
+    }
+
+
+def test_handoff_card_is_filtered_to_contract_fields() -> None:
+    """Idem para `handoff`: `docs/api-contract.md` §3.2 não inclui contexto interno
+    nem o motivo cru (`reason_raw`, decisão da revisão de #16) — se um dia aparecerem
+    em `ToolResult.data`, não vazam para o painel."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="handoff_to_human",
+        arguments={"reason": "refund", "summary": "Customer wants a refund."},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="A team member will follow up."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={
+            "handoff_to_human": ToolResult(
+                ok=True,
+                data={
+                    "handoff_id": "ho_0001",
+                    "customer_name": "Alex Demo",
+                    "reason": "refund",
+                    "reason_raw": "my haircut was terrible and I want my money back",
+                    "summary": "Customer wants a refund.",
+                    "created_at": "2026-06-18T13:00:05-07:00",
+                    "status": "queued",
+                    "context": "full recent chat transcript, could mention other customers",
+                },
+            )
+        }
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    handoff_events = [event for event in events if isinstance(event, HandoffEvent)]
+    assert len(handoff_events) == 1
+    card = handoff_events[0].card
+    assert "reason_raw" not in card
+    assert "context" not in card
+    assert card == {
+        "handoff_id": "ho_0001",
+        "customer_name": "Alex Demo",
+        "reason": "refund",
+        "summary": "Customer wants a refund.",
+        "created_at": "2026-06-18T13:00:05-07:00",
+        "status": "queued",
+    }

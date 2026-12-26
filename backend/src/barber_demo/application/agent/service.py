@@ -1,0 +1,264 @@
+"""`AgentService`: o loop de tool-use do agente.
+
+Monta o prompt (prefixo estável + RAG), conversa com o `LlmClient`, executa as
+ferramentas que ele pedir via `ToolExecutor`, e devolve tudo como um fluxo de
+`AgentEvent` — a mesma forma que `H2` (`/chat` em SSE) vai serializar. Sem rede, sem
+banco e sem chave: só os ports de `application.ports`. Testado com um `LlmClient`
+roteirizado em `tests/unit/agent` (ver `ScriptedLlmClient` em `fakes.py`).
+
+Ordem imposta pelo contrato (`docs/api-contract.md` §1.4), que este loop respeita por
+construção: `typing` primeiro; toda ferramenta e seu cartão (`appointment`/`handoff`)
+terminam **antes** do primeiro `token` (chamadas de ferramenta não fazem streaming,
+só a resposta final faz); `done` ou `error` encerra o turno, sempre por último.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+
+from barber_demo.application.agent.prompts import build_system_prompt
+from barber_demo.application.events import (
+    AgentEvent,
+    AppointmentEvent,
+    DoneEvent,
+    ErrorEvent,
+    HandoffEvent,
+    TokenEvent,
+    ToolEvent,
+    TypingEvent,
+)
+from barber_demo.application.llm import LlmMessage, LlmResponse, ToolResult, ToolSchema
+from barber_demo.application.ports import (
+    Clock,
+    ConversationStore,
+    LlmClient,
+    Retriever,
+    ToolExecutor,
+)
+from barber_demo.domain.retrieval_result import RetrievalResult
+
+_logger = logging.getLogger(__name__)
+
+DEFAULT_MAX_TOOL_ITERATIONS = 6
+"""Limite de rodadas de tool-use por mensagem (critério de aceite do G1, #20)."""
+
+DEFAULT_TOP_K = 3
+
+# Ferramentas cujo resultado de sucesso vira um cartão no painel (H1/H2). Sem
+# ferramenta de desconto/reembolso nessa lista — nem em lugar nenhum: o único caminho
+# para reembolso/reclamação é `handoff_to_human` (ver docstring de `prompts.py`).
+_APPOINTMENT_TOOLS = frozenset({"book_appointment", "cancel_appointment"})
+_HANDOFF_TOOL = "handoff_to_human"
+
+# Campos permitidos nos cartões SSE, exatamente os do contrato congelado pela A0
+# (`docs/api-contract.md` §3). Qualquer outra chave que `ToolResult.data` carregue
+# (contexto interno, nome de outro cliente, motivo cru etc.) é descartada aqui — não
+# confiamos em G3/B1/B2 para nunca colocar algo a mais em `data`, porque o que sai
+# daqui vai direto para o cliente por SSE.
+_APPOINTMENT_CARD_FIELDS = frozenset(
+    {"confirmation_id", "customer_name", "service", "start_at", "end_at", "price_usd", "status"}
+)
+_HANDOFF_CARD_FIELDS = frozenset(
+    {"handoff_id", "customer_name", "reason", "summary", "created_at", "status"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentService:
+    """Orquestra uma resposta do agente para uma mensagem de um `session_id`.
+
+    `tools` é o catálogo de `ToolSchema` oferecido ao modelo (registro de ferramentas
+    é G3, #5; aqui chega pronto). `max_tool_iterations` e `top_k` têm default dos
+    critérios de aceite do G1 e da spec, mas são injetáveis para os testes e para
+    ajuste fino sem recompilar política.
+    """
+
+    llm: LlmClient
+    tool_executor: ToolExecutor
+    retriever: Retriever
+    conversation_store: ConversationStore
+    clock: Clock
+    tools: Sequence[ToolSchema] = ()
+    max_tool_iterations: int = DEFAULT_MAX_TOOL_ITERATIONS
+    top_k: int = DEFAULT_TOP_K
+
+    def respond(self, session_id: str, message: str) -> Iterator[AgentEvent]:
+        """Gera o fluxo de `AgentEvent` de um turno. Nunca levanta: qualquer falha —
+        do modelo, do retrieval, de uma ferramenta ou da memória de conversa — vira um
+        `ErrorEvent` terminal (nenhum `done` depois), nunca uma exceção do gerador."""
+        turn_started_at = time.perf_counter()
+        yield TypingEvent()
+
+        try:
+            yield from self._run_turn(session_id, message, turn_started_at)
+        except Exception as exc:  # noqa: BLE001 - nada aqui pode derrubar o stream SSE
+            _logger.error(
+                "agent.turn_failed",
+                exc_info=exc,
+                extra={"fields": {"session_id": session_id, "error_type": type(exc).__name__}},
+            )
+            yield ErrorEvent(
+                code="internal_error",
+                message="Something went wrong while processing your message.",
+            )
+
+    def _run_turn(
+        self, session_id: str, message: str, turn_started_at: float
+    ) -> Iterator[AgentEvent]:
+        history = list(self.conversation_store.history(session_id))
+        user_message = LlmMessage(role="user", content=message)
+        self.conversation_store.append(session_id, user_message)
+
+        system_prompt = build_system_prompt(
+            now=self.clock.now(),
+            retrieved_context=self._retrieve_context(message),
+        )
+
+        messages: list[LlmMessage] = [*history, user_message]
+        iterations = 0
+
+        while True:
+            try:
+                response = self.llm.complete(messages, self.tools, system=system_prompt)
+            except Exception as exc:  # noqa: BLE001 - fronteira com o LlmClient (G2)
+                _logger.warning(
+                    "agent.llm_call_failed",
+                    extra={"fields": {"session_id": session_id, "error": str(exc)}},
+                )
+                yield ErrorEvent(code="upstream_error", message="O modelo não respondeu.")
+                return
+
+            if not response.tool_calls:
+                yield from self._finish_turn(session_id, response)
+                _log_turn_done(session_id, iterations, turn_started_at)
+                return
+
+            iterations += 1
+            if iterations > self.max_tool_iterations:
+                _logger.warning(
+                    "agent.tool_iteration_limit",
+                    extra={"fields": {"session_id": session_id, "iterations": iterations}},
+                )
+                yield ErrorEvent(
+                    code="internal_error",
+                    message="O agente não concluiu a tarefa a tempo.",
+                )
+                return
+
+            messages.append(
+                LlmMessage(
+                    role="assistant",
+                    content=response.text,
+                    tool_calls=response.tool_calls,
+                )
+            )
+            for call in response.tool_calls:
+                yield ToolEvent(name=call.name, status="running")
+                started_at = time.perf_counter()
+                # `session_id` é o canal de identidade confiável — nunca o
+                # `customer_name` (ou equivalente) que o modelo pôs em `call.arguments`.
+                # Quem ignora/valida um valor divergente é o `ToolExecutor` real (G3),
+                # usando a identidade da sessão nos casos de uso de B1/B2; aqui só
+                # garantimos que `session_id` chega até ele (ver `ports.ToolExecutor`).
+                result = self.tool_executor.execute(session_id, call.name, call.arguments)
+                duration_ms = (time.perf_counter() - started_at) * 1000
+                _logger.info(
+                    "agent.tool_call",
+                    extra={
+                        "fields": {
+                            "session_id": session_id,
+                            "tool": call.name,
+                            # Só os NOMES dos argumentos, nunca os valores: podem
+                            # conter customer_name ou outro dado pessoal (PII).
+                            "argument_keys": sorted(call.arguments.keys()),
+                            "ok": result.ok,
+                            "duration_ms": round(duration_ms, 2),
+                        }
+                    },
+                )
+                yield ToolEvent(name=call.name, status="ok" if result.ok else "error")
+                domain_event = _tool_result_to_domain_event(call.name, result)
+                if domain_event is not None:
+                    yield domain_event
+                messages.append(
+                    LlmMessage(
+                        role="tool",
+                        content=_tool_result_to_text(result),
+                        tool_call_id=call.id,
+                    )
+                )
+
+    def _finish_turn(
+        self, session_id: str, response: LlmResponse
+    ) -> Iterator[AgentEvent]:
+        self.conversation_store.append(
+            session_id, LlmMessage(role="assistant", content=response.text)
+        )
+        if response.text:
+            yield TokenEvent(text=response.text)
+        yield DoneEvent()
+
+    def _retrieve_context(self, message: str) -> str | None:
+        results = self.retriever.retrieve(message, self.top_k)
+        if not results:
+            return None
+        return _format_retrieval_context(results)
+
+
+def _format_retrieval_context(results: Sequence[RetrievalResult]) -> str:
+    return "\n".join(f"[source: {result.chunk.source}] {result.chunk.text}" for result in results)
+
+
+def _tool_result_to_text(result: ToolResult) -> str:
+    """Serializa um `ToolResult` como texto sempre legível ao modelo (nunca uma
+    exceção): JSON com chaves ordenadas para ficar estável entre execuções."""
+    payload: dict[str, object] = dict(result.data)
+    if not result.ok:
+        payload = {"error": result.error or "tool_error", **payload}
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _tool_result_to_domain_event(name: str, result: ToolResult) -> AgentEvent | None:
+    """Mapeia o sucesso de uma ferramenta para o cartão correspondente do contrato
+    SSE (`appointment`/`handoff`), filtrado para os campos do contrato (A0,
+    `docs/api-contract.md` §3) — nunca `result.data` inteiro: a forma exata de montar
+    o cartão é do registro de ferramentas (G3) e da composição real (G4), mas o que
+    sai por aqui nunca carrega um campo fora da lista permitida, não importa o que G3
+    um dia coloque em `data`."""
+    if not result.ok:
+        return None
+    if name in _APPOINTMENT_TOOLS:
+        return AppointmentEvent(card=_filter_card(result.data, _APPOINTMENT_CARD_FIELDS))
+    if name == _HANDOFF_TOOL:
+        return HandoffEvent(card=_filter_card(result.data, _HANDOFF_CARD_FIELDS))
+    return None
+
+
+def _filter_card(
+    data: Mapping[str, object], allowed_fields: frozenset[str]
+) -> Mapping[str, object]:
+    # Ferramentas podem aninhar o resultado de sucesso sob uma chave própria (ex.:
+    # `book_appointment` devolve `{"status": ..., "confirmation": {...}}` — ver
+    # `docs/arquitetura-demo.md` §4.2); nesse caso os campos do cartão estão aí dentro,
+    # não no nível raiz.
+    confirmation = data.get("confirmation")
+    source = confirmation if isinstance(confirmation, Mapping) else data
+    return {key: value for key, value in source.items() if key in allowed_fields}
+
+
+def _log_turn_done(session_id: str, iterations: int, started_at: float) -> None:
+    duration_ms = (time.perf_counter() - started_at) * 1000
+    _logger.info(
+        "agent.turn_done",
+        extra={
+            "fields": {
+                "session_id": session_id,
+                "tool_iterations": iterations,
+                "duration_ms": round(duration_ms, 2),
+            }
+        },
+    )

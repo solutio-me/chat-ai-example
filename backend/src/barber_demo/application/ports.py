@@ -98,19 +98,42 @@ class Retriever(Protocol):
 class LlmClient(Protocol):
     """Chamada ao modelo (Claude via SDK Anthropic, G2). `messages` e `tools` usam os
     tipos de `application.llm`, não o formato bruto do SDK: o adaptador de G2 traduz
-    para/do formato da Anthropic, o resto do código só conhece `LlmMessage`/`LlmResponse`."""
+    para/do formato da Anthropic, o resto do código só conhece `LlmMessage`/`LlmResponse`.
+
+    `system` carrega o prefixo estável (política + escopo) separado de `messages`, pois
+    é exatamente o que G2 marca com `cache_control` para o prompt caching funcionar
+    (o SDK da Anthropic trata `system` como um parâmetro à parte, não uma mensagem).
+    Acrescentado pelo G1 (#20): o rascunho do B0 não previa onde o prefixo estável
+    entraria na chamada.
+    """
 
     def complete(
-        self, messages: Sequence[LlmMessage], tools: Sequence[ToolSchema]
+        self,
+        messages: Sequence[LlmMessage],
+        tools: Sequence[ToolSchema],
+        *,
+        system: str = "",
     ) -> LlmResponse: ...
 
 
 @runtime_checkable
 class ToolExecutor(Protocol):
     """Executa, por nome, uma das 4 ferramentas do agente (G1/G3), validando os
-    argumentos que o modelo propôs antes de tocar qualquer caso de uso."""
+    argumentos que o modelo propôs antes de tocar qualquer caso de uso.
 
-    def execute(self, name: str, arguments: Mapping[str, object]) -> ToolResult: ...
+    `session_id` é o canal de identidade CONFIÁVEL da chamada — nunca o `customer_name`
+    (ou equivalente) que vier em `arguments`, que o modelo propôs e por isso não prova
+    quem está do outro lado da conversa. Acrescentado pela revisão do G1 (#20): sem
+    isso, nada impedia um argumento adversarial de agir em nome de outro cliente (mesmo
+    risco encontrado e corrigido em B1/#15 e B2/#16). Quem decide a partir disso —
+    ignorar/validar um `customer_name` divergente do dono da sessão — é o adaptador
+    real de `ToolExecutor` (G3, #5), que injeta a identidade vinda da sessão nos casos
+    de uso de B1/B2; este port só garante que `session_id` chega até ele.
+    """
+
+    def execute(
+        self, session_id: str, name: str, arguments: Mapping[str, object]
+    ) -> ToolResult: ...
 
 
 @runtime_checkable
