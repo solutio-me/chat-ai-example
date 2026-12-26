@@ -18,12 +18,16 @@ from barber_demo.domain.exceptions import (
 from barber_demo.domain.handoff import Handoff, HandoffReason, HandoffStatus
 from barber_demo.domain.kb_chunk import KbChunk
 from barber_demo.domain.retrieval_result import RetrievalResult
+from barber_demo.domain.scheduling import BARBER_HOUSE_SERVICES, GRID_STEP, BusinessCalendar
 from barber_demo.domain.service import Service
 from barber_demo.domain.slot import Slot
 
 __all__ = [
+    "BARBER_HOUSE_SERVICES",
+    "GRID_STEP",
     "Appointment",
     "AppointmentStatus",
+    "BusinessCalendar",
     "DomainError",
     "Handoff",
     "HandoffReason",

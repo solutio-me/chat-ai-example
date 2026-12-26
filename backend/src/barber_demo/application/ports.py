@@ -31,7 +31,11 @@ class AppointmentRepository(Protocol):
     """Persistência de `Appointment`. A regra de não sobrepor horários é do caso de uso
     (B1) usando `find_overlapping`, não deste port."""
 
-    def add(self, appointment: Appointment) -> None: ...
+    def add(self, appointment: Appointment) -> None:
+        """Insere ou substitui (upsert por `id`) — é assim que `CancelAppointment`
+        (B1) persiste uma troca de status (`BOOKED` → `CANCELLED`), sem um método de
+        atualização separado."""
+        ...
 
     def get(self, appointment_id: str) -> Appointment | None: ...
 
