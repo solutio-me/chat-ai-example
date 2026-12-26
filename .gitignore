@@ -1,0 +1,62 @@
+# AgentsRoom / Claude (infra local, nunca versionar)
+.agentsroom/
+.mcp.json
+.claude/
+.agents/
+.grok/
+.vibe/
+.kimi-code/
+
+# Material do curso de MBA (grafo de conhecimento, não é código do demo)
+graphify-out/
+
+# Segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+frontend/build/
+*.iml
+
+# Modelos de embeddings / caches locais
+.cache/
+models/
+*.gguf
+*.onnx
+.sentence-transformers/
+.huggingface/
+
+# Volumes do Postgres / Docker
+pgdata/
+infra/pgdata/
+infra/volumes/
+*.sql.gz
+
+# Editor / SO
+.DS_Store
+.idea/
+.vscode/
+*.log
