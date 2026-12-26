@@ -16,6 +16,7 @@
 | `make web-serve` | Serve o build em `http://localhost:8086` |
 | `make web-test` | Testes de unidade e de widget |
 | `make web-analyze` | `dart format` (verificação) + `flutter analyze --fatal-infos` |
+| `make web-api-fake` | API roteirizada local em `http://127.0.0.1:8787`, respondendo o contrato com os fixtures (para `BACKEND=http` sem o backend) |
 
 Variáveis: `BACKEND=scripted|http` (padrão `scripted`, o backend fake em memória), `API_BASE_URL` (vazio = mesma origem). O relógio fixo do demo vem de `--dart-define=DEMO_NOW=2026-06-18T13:00:00-07:00` (padrão, o mesmo `NOW` dos fixtures; o offset é obrigatório). Fuso do negócio: America/Phoenix (UTC-07:00, sem horário de verão), em `core/time/business_time.dart`.
 
@@ -32,16 +33,20 @@ lib/
     contract/               CardJson: JSON dos cartões e do GET /appointments, /handoffs
     domain/                 AppointmentCard, HandoffCard (contrato §3)
     format/                 datas e dinheiro em inglês
+    network/                ApiClient, parser SSE, erros tipados, backoff (F1)
     time/                   BusinessTime: instante <-> relógio de parede do negócio
     theme/                  paleta, espaçamento, ChatColors, tema
   features/
-    chat/{domain,data,presentation}         ChatEvent (sealed), ChatRepository, ChatEventJson
-    staff_panel/{domain,data,presentation}  StaffRepository
+    chat/{domain,data,presentation}         ChatEvent (sealed), ChatRepository, HttpChatRepository
+    staff_panel/{domain,data,presentation}  StaffRepository, HttpStaffRepository
+tool/
+  scripted_api_server.dart  API roteirizada local (make web-api-fake)
+  network_probe/            página de diagnóstico da rede (só dev)
 ```
 
 Regra de dependência: `app` → `features` → `core`. Os features não importam `app/`; o `ScriptedBackend` mora em `app/fake/` porque produz `ChatEvent` e alimenta as duas features.
 
-- **F1** coloca os clientes HTTP/SSE em `features/*/data/` e troca o `case BackendMode.http` em `app/providers.dart`. O parser SSE entrega `(event, data)` ao `ChatEventJson.fromSse`, que já está testado contra os fixtures.
+- Com `BACKEND=http`, `app/providers.dart` entrega `HttpChatRepository` e `HttpStaffRepository` (seção "Rede" abaixo); com `scripted`, os repositórios fake.
 - Horários: os cartões guardam instantes; para exibir, `DemoFormat.time(businessTime.wall(card.startAt))` (provider `businessTimeProvider`).
 
 ## Contrato e fixtures
@@ -51,6 +56,28 @@ Os modelos seguem `docs/api-contract.md` (congelado). `test/contract/` lê `../c
 - `scripted_backend_fixtures_test.dart`: cada mensagem de `chat/NN_*.request.json` passada ao `ScriptedBackend` emite **exatamente** os eventos de `NN_*.events.json` (mesmos pedaços de texto e cartões), e o painel termina igual a `panel/*.json`. Assim o modo roteirizado e a API real mostram a mesma conversa.
 - `card_json_test.dart`: desserializa `panel/appointments.json`, `panel/handoffs.json` e os eventos do chat, e recusa payloads fora do contrato.
 - **F2** e **F3** trocam os placeholders passados ao `AppShell` em `app/app.dart`.
+
+## Rede (`BACKEND=http`, ticket F1)
+
+- **Streaming do `POST /chat`**: o navegador só entrega o corpo aos poucos via `fetch` (o `BrowserClient` do `http` lê tudo de uma vez e o `EventSource` só faz GET). `core/network/http_client_factory.dart` usa o `FetchClient` do pacote `fetch_client` no web, em modo `cors` (o padrão do pacote é `no-cors`, que devolve resposta opaca) e sem cache; na VM (testes), o `http.Client` normal. O contrato POST+SSE fica como está.
+- **Parser SSE** (`core/network/sse_decoder.dart`): incremental, aceita LF, CRLF e CR (inclusive CRLF partido entre dois pedaços), várias linhas `data:`, campo `event:`, comentários (`: heartbeat`), BOM e UTF-8 partido no meio de um caractere. Evento incompleto no fim do stream é descartado.
+- **`ApiClient`**: base = mesma origem da página quando `API_BASE_URL` está vazio. Timeout de resposta de 15 s; dentro do stream, 45 s sem nenhum byte (o servidor manda heartbeat a cada 15 s) = conexão morta. Cancelamento aborta o `fetch` de verdade.
+- **Erros**: tudo vira `ApiFailure` com `code` e uma mensagem em inglês que pode ir para a tela (a do servidor quando é curta e de uma linha; senão um texto fixo por status). Códigos do cliente: `network_error`, `timeout`, `connection_lost`, `invalid_response`, `cancelled`.
+- **`HttpChatRepository`**: cada `send` emite os eventos do contrato e termina em `DoneEvent` ou `ErrorEvent` (falha de rede, HTTP 413/422/5xx, stream cortado antes do `done`, payload inválido). Uma mensagem nova na mesma sessão cancela a resposta anterior (que termina com `ErrorEvent(cancelled)`); cancelar a assinatura ou dar `dispose` (fechar a página) aborta a requisição. Eventos fora do contrato são ignorados.
+- **`HttpStaffRepository`**: uma única conexão `/events` para todos os watchers, aberta com o primeiro e fechada com o último. Ordem de cada conexão: abre `/events`, carrega `/handoffs` e `/appointments`, aplica os eventos que chegaram no meio (o servidor não reenvia histórico) e junta cartões repetidos pelo id. Queda, fim do stream, HTTP de erro, silêncio ou evento malformado (também durante a carga das listas, que é abortada na hora): reconecta sozinho com backoff (0,5 s, dobrando até 10 s) e recarrega as listas; as listas antigas ficam na tela enquanto isso. `watchStatus()` diz `connecting`, `live` ou `reconnecting`.
+
+Para ver no navegador sem o backend:
+
+```sh
+make web-api-fake                                              # API roteirizada em :8787
+make web-run BACKEND=http API_BASE_URL=http://127.0.0.1:8787   # o app contra ela
+curl -X POST http://127.0.0.1:8787/_dev/drop-events            # derruba o /events: o painel reconecta
+curl -X POST http://127.0.0.1:8787/_dev/reset                  # volta agenda e handoffs ao estado inicial
+```
+
+A sonda `tool/network_probe/main.dart` (só dev, fora do app) mostra o tempo de chegada de cada evento do fluxo e o estado do `/events`: `flutter run -d web-server --web-port 8090 -t tool/network_probe/main.dart --dart-define=API_BASE_URL=http://127.0.0.1:8787`, botões `probe-run-chat` e `probe-drop-events`.
+
+Testes: `test/core/network/` (parser contra todos os `.sse` dos fixtures, inteiros, byte a byte, cortados em cada posição e em cortes aleatórios) e `test/features/*/data/` (repositórios contra `test/support/fake_api_server.dart`, um servidor HTTP local que escreve o stream aos pedaços e consegue derrubar a conexão).
 
 ## Automação no navegador (QA)
 
