@@ -134,6 +134,7 @@ dev = [
     { name = "psycopg-pool" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pyyaml" },
     { name = "ruff" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -160,6 +161,7 @@ psycopg = [
 test = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pyyaml" },
 ]
 typecheck = [
     { name = "mypy" },
@@ -182,6 +184,7 @@ dev = [
     { name = "psycopg-pool", specifier = ">=3.2" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "ruff", specifier = ">=0.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
@@ -200,6 +203,7 @@ psycopg = [
 test = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
+    { name = "pyyaml", specifier = ">=6.0" },
 ]
 typecheck = [{ name = "mypy", specifier = ">=1.13" }]
 
