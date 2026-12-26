@@ -230,12 +230,6 @@ class _HandoffSectionState extends ConsumerState<_HandoffSection>
   /// bookings it already shows, matching on the customer name. This is a
   /// display hint only, never an identity check (the backend keys
   /// ownership on the session).
-  ///
-  /// The frozen contract has no `context` field on `HandoffCard`
-  /// (`docs/api-contract.md` §3.2), so the panel derives it from the
-  /// bookings it already shows, matching on the customer name. This is a
-  /// display hint only, never an identity check (the backend keys
-  /// ownership on the session).
   static AppointmentCard? _bookingOf(
     HandoffCard handoff,
     List<AppointmentCard> bookings,
