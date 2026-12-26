@@ -20,7 +20,9 @@ backend-lint: ## Lint do backend: ruff + contrato de camadas (import-linter)
 	cd backend && uv run lint-imports pyproject.toml
 
 backend-typecheck: ## Checagem de tipos do backend (mypy --strict)
-	cd backend && uv run mypy src tests
+	# `evals` (ticket E0, `backend/evals/`) é checado junto: mesmo rigor (--strict) do
+	# resto do backend, embora viva fora de `src/barber_demo` (não é Clean Architecture).
+	cd backend && uv run mypy src evals tests
 
 backend-test: ## Testes do backend (pytest)
 	cd backend && uv run pytest

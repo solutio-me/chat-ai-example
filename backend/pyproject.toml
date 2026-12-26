@@ -42,8 +42,9 @@ mcp = [
 test = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
-  # Lê backend/kb/retrieval_questions.yaml nos testes de R1. Já resolvia transitivo
-  # pelo lock (via import-linter/mcp); declarado aqui para não depender disso.
+  # Lê backend/kb/retrieval_questions.yaml nos testes de R1 e backend/evals/cases.yaml
+  # (E0). Já resolvia transitivo pelo lock (via import-linter/mcp); declarado aqui
+  # para não depender disso.
   "pyyaml>=6.0",
 ]
 lint = [
@@ -71,16 +72,19 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests"]
+src = ["src", "tests", "evals"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
 python_version = "3.12"
-# "tests" (não só "src"): mesmo motivo do `pythonpath` do pytest acima — resolve
-# `contract.x`, importado pelos testes de integração deste pacote.
-mypy_path = "src:tests"
+# "tests": mesmo motivo do `pythonpath` do pytest abaixo — resolve `contract.x`,
+# importado pelos testes de integração deste pacote (R1+).
+# ".": `backend/evals/` (ticket E0) é um pacote próprio fora de `src/barber_demo`, e
+# `backend/tests/evals/` importa `evals.*` — precisa estar no caminho de módulos do
+# mypy para resolver, mesmo quando `src` já resolve `barber_demo`.
+mypy_path = "src:tests:."
 packages = ["barber_demo"]
 strict = true
 warn_unused_ignores = true
@@ -92,10 +96,12 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# "tests" (não só "src"): deixa `tests/contract/` importável como pacote de topo
-# (`contract.x`) pelos testes de integração, sem precisar de `tests/__init__.py` —
-# os demais diretórios de teste seguem sem pacote, como já estava (B0).
-pythonpath = ["src", "tests"]
+# "tests": deixa `tests/contract/` importável como pacote de topo (`contract.x`)
+# pelos testes de integração, sem precisar de `tests/__init__.py` — os demais
+# diretórios de teste seguem sem pacote, como já estava (B0).
+# ".": `backend/evals/` (ticket E0) vira importável como `evals.*` nos testes de
+# `backend/tests/evals/`.
+pythonpath = ["src", "tests", "."]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
