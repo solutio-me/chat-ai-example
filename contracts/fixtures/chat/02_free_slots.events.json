@@ -1,0 +1,11 @@
+[
+  { "event": "typing", "data": {} },
+  { "event": "tool", "data": { "name": "get_free_slots", "status": "running" } },
+  { "event": "tool", "data": { "name": "get_free_slots", "status": "ok" } },
+  { "event": "token", "data": { "text": "Sure! " } },
+  { "event": "token", "data": { "text": "Tomorrow afternoon I have " } },
+  { "event": "token", "data": { "text": "2:30 PM or 3:00 PM " } },
+  { "event": "token", "data": { "text": "open for a haircut. " } },
+  { "event": "token", "data": { "text": "Which one works for you?" } },
+  { "event": "done", "data": {} }
+]

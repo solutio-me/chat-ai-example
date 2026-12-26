@@ -1,0 +1,6 @@
+event: typing
+data: {}
+
+event: error
+data: {"code": "upstream_error", "message": "Something went wrong. Please try again."}
+
