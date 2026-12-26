@@ -1,6 +1,12 @@
 # Área: backend/ (Python 3.12/3.13, gerenciado com uv). Dono: ticket B0 (#14).
 
-.PHONY: backend-install backend-lint backend-typecheck backend-test lint typecheck test
+# Mesmo .env do mk/infra.mk (D1): `uv run` NÃO carrega .env sozinho, por isso os
+# alvos de banco abaixo passam --env-file explicitamente.
+ENV_FILE ?= .env
+
+.PHONY: backend-install backend-lint backend-typecheck backend-test \
+	backend-migrate backend-seed backend-reset-demo \
+	lint typecheck test migrate seed reset-demo
 
 backend-install: ## Instala todas as dependências do backend (uv sync --all-groups)
 	@command -v uv >/dev/null 2>&1 || { \
@@ -18,6 +24,25 @@ backend-typecheck: ## Checagem de tipos do backend (mypy --strict)
 
 backend-test: ## Testes do backend (pytest)
 	cd backend && uv run pytest
+
+# Alvos de banco (B3, dono: infrastructure/postgres/ e backend/migrations/).
+# Todos dependem de check-env (mk/infra.mk, D1): falham cedo e com mensagem clara se
+# faltar .env ou o Docker não estiver rodando, em vez de um erro de conexão confuso.
+
+backend-migrate: check-env ## Aplica as migrations pendentes no Postgres (idempotente)
+	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.infrastructure.postgres.migrations
+
+backend-seed: check-env ## Semeia dados fictícios idempotentes (serviços + 1 horário ocupado "amanhã")
+	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.infrastructure.postgres.seed
+
+# `reset-db` (mk/infra.mk) apaga o volume e recria o contêiner vazio; como
+# pré-requisito (não `$(MAKE)` aninhado) a ordem reset-db → migrate → seed é
+# garantida sem o overhead de um sub-make por etapa.
+backend-reset-demo: reset-db backend-migrate backend-seed ## Reseta o banco, migra e semeia do zero
+
+migrate: backend-migrate ## Aplica as migrations pendentes no Postgres
+seed: backend-seed ## Semeia dados fictícios idempotentes no Postgres
+reset-demo: backend-reset-demo ## Reseta o banco (apaga os dados), migra e semeia do zero
 
 # `lint`/`typecheck`/`test` usam regra de dois-pontos duplos (`::`) de propósito: é o
 # único jeito do make deixar vários mk/*.mk (backend, frontend, infra) contribuírem

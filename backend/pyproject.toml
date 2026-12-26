@@ -75,7 +75,9 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "src"
+# "tests" (não só "src"): mesmo motivo do `pythonpath` do pytest acima — resolve
+# `contract.x`, importado pelos testes de integração deste pacote.
+mypy_path = "src:tests"
 packages = ["barber_demo"]
 strict = true
 warn_unused_ignores = true
@@ -87,9 +89,15 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+# "tests" (não só "src"): deixa `tests/contract/` importável como pacote de topo
+# (`contract.x`) pelos testes de integração, sem precisar de `tests/__init__.py` —
+# os demais diretórios de teste seguem sem pacote, como já estava (B0).
+pythonpath = ["src", "tests"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "integration: toca um Postgres real; pula (skip) se o banco não estiver acessível.",
+]
 
 # Contrato de camadas da Clean Architecture: domain não pode importar application,
 # infrastructure nem interfaces; application não pode importar infrastructure nem
