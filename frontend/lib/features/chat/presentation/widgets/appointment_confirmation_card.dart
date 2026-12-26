@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../app/providers.dart';
 import '../../../../core/automation/automation_ids.dart';
+import '../../../../core/di/core_providers.dart';
 import '../../../../core/domain/appointment_card.dart';
 import '../../../../core/format/demo_format.dart';
 import '../../../../core/theme/app_palette.dart';

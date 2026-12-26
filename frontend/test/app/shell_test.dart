@@ -1,5 +1,6 @@
 import 'package:barber_house_demo/app/app.dart';
 import 'package:barber_house_demo/app/demo_badge.dart';
+import 'package:barber_house_demo/app/providers.dart';
 import 'package:barber_house_demo/core/automation/automation_ids.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +10,9 @@ Future<void> pumpApp(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const ProviderScope(child: BarberHouseApp()));
+  await tester.pumpWidget(
+    ProviderScope(overrides: appOverrides, child: const BarberHouseApp()),
+  );
   await tester.pumpAndSettle();
 }
 

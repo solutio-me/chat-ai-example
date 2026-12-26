@@ -1,7 +1,10 @@
 import 'package:barber_house_demo/app/providers.dart';
 import 'package:barber_house_demo/core/config/app_config.dart';
+import 'package:barber_house_demo/core/di/core_providers.dart';
+import 'package:barber_house_demo/features/chat/chat_providers.dart';
 import 'package:barber_house_demo/features/chat/data/http_chat_repository.dart';
 import 'package:barber_house_demo/features/staff_panel/data/http_staff_repository.dart';
+import 'package:barber_house_demo/features/staff_panel/staff_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +19,7 @@ void main() {
     server = await FakeApiServer.start(fixturesDir: fixturesDir);
     container = ProviderContainer(
       overrides: [
+        ...appOverrides,
         appConfigProvider.overrideWithValue(
           AppConfig(
             backendMode: BackendMode.http,

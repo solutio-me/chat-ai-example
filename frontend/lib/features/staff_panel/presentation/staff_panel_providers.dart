@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/providers.dart';
 import '../../../core/domain/appointment_card.dart';
 import '../../../core/domain/handoff_card.dart';
+import '../staff_providers.dart';
 
 /// The live handoff queue (newest first), from the `StaffRepository`.
 final handoffQueueProvider = StreamProvider<List<HandoffCard>>(

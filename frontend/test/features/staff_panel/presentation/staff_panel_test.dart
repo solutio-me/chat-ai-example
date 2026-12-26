@@ -7,10 +7,12 @@ import 'package:barber_house_demo/core/config/app_config.dart';
 import 'package:barber_house_demo/core/domain/appointment_card.dart';
 import 'package:barber_house_demo/core/domain/handoff_card.dart';
 import 'package:barber_house_demo/core/theme/app_theme.dart';
+import 'package:barber_house_demo/features/chat/chat_providers.dart';
 import 'package:barber_house_demo/features/staff_panel/domain/staff_repository.dart';
 import 'package:barber_house_demo/features/staff_panel/presentation/staff_panel.dart';
 import 'package:barber_house_demo/features/staff_panel/presentation/staff_panel_ids.dart';
 import 'package:barber_house_demo/features/staff_panel/presentation/widgets/card_frame.dart';
+import 'package:barber_house_demo/features/staff_panel/staff_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -378,7 +380,10 @@ void main() {
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [staffRepositoryProvider.overrideWithValue(repository)],
+            overrides: [
+              chatRepositoryOverride,
+              staffRepositoryProvider.overrideWithValue(repository),
+            ],
             child: const BarberHouseApp(),
           ),
         );
@@ -428,7 +433,10 @@ void main() {
       );
       addTearDown(backend.dispose);
       final container = ProviderContainer(
-        overrides: [scriptedBackendProvider.overrideWithValue(backend)],
+        overrides: [
+          ...appOverrides,
+          scriptedBackendProvider.overrideWithValue(backend),
+        ],
       );
       addTearDown(container.dispose);
       await tester.pumpWidget(

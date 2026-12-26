@@ -72,9 +72,14 @@ final class HandoffEntry extends ChatEntry {
 
 /// A reply failed; [message] is the customer message to send again.
 final class ErrorEntry extends ChatEntry {
-  const ErrorEntry({required int id, required this.message}) : super(id);
+  const ErrorEntry({required int id, required this.message, this.code})
+    : super(id);
 
   final String message;
+
+  /// The error code of the failed reply (`message_too_long`...), when the
+  /// server or the client said one; `null` for a stream that just stopped.
+  final String? code;
 }
 
 /// What the agent is doing right now.
@@ -92,13 +97,14 @@ enum ChatPhase {
 /// Everything the chat screen shows.
 @immutable
 final class ChatState {
-  const ChatState({
-    this.entries = const [],
+  ChatState({
+    List<ChatEntry> entries = const [],
     this.phase = ChatPhase.idle,
     this.activeTool,
-  });
+  }) : entries = List.unmodifiable(entries);
 
-  /// The conversation, oldest first.
+  /// The conversation, oldest first. Read-only: build a new list and pass it
+  /// to [copyWith].
   final List<ChatEntry> entries;
 
   final ChatPhase phase;

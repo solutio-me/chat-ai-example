@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/providers.dart';
+import '../chat_providers.dart';
 import '../domain/chat_event.dart';
 import 'chat_state.dart';
 
@@ -30,7 +30,7 @@ class ChatController extends Notifier<ChatState> {
   @override
   ChatState build() {
     ref.onDispose(() => _subscription?.cancel());
-    return const ChatState();
+    return ChatState();
   }
 
   /// Sends [text] as a customer message. Blank text is ignored.
@@ -101,8 +101,8 @@ class ChatController extends Notifier<ChatState> {
         _appendToken(text);
       case DoneEvent():
         _finish();
-      case ErrorEvent():
-        _fail(message);
+      case ErrorEvent(:final code):
+        _fail(message, code: code);
     }
   }
 
@@ -156,14 +156,14 @@ class ChatController extends Notifier<ChatState> {
   }
 
   /// Drops the half-received reply text and shows the inline error.
-  void _fail(String message) {
+  void _fail(String message, {String? code}) {
     final id = _replyEntryId;
     _stopListening();
     state = state.copyWith(
       entries: [
         for (final entry in state.entries)
           if (!(entry is AgentEntry && entry.id == id)) entry,
-        ErrorEntry(id: _nextId++, message: message),
+        ErrorEntry(id: _nextId++, message: message, code: code),
       ],
       phase: ChatPhase.idle,
       activeTool: () => null,
