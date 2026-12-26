@@ -1,0 +1,44 @@
+name: barber_house_demo
+description: "Barber House chat simulator (demo with fictional data)"
+publish_to: 'none'
+version: 0.1.0+1
+
+# Pinned to the toolchain of this machine: Flutter 3.47.9 (stable), Dart 3.13.7.
+environment:
+  sdk: ">=3.13.7 <4.0.0"
+  flutter: ">=3.47.9 <3.48.0"
+
+# Every dependency planned for F1, F2 and F3 is declared here up front, so the
+# three tickets never fight over this file in a merge.
+dependencies:
+  flutter:
+    sdk: flutter
+  # State management (PM decision).
+  flutter_riverpod: ^3.5.0
+  # REST calls for the staff panel (F1).
+  http: ^1.7.0
+  # Streamed response bodies on the web (POST /chat over SSE, F1 spike):
+  # the default BrowserClient buffers the whole body.
+  fetch_client: ^1.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  mocktail: ^1.0.5
+
+flutter:
+  uses-material-design: true
+
+  # Fonts ship with the app: nothing is fetched from a font CDN at runtime.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/inter/Inter-Bold.ttf
+          weight: 700
