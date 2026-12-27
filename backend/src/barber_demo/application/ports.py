@@ -43,6 +43,12 @@ class AppointmentRepository(Protocol):
 
     def list_for_customer(self, customer_name: str) -> Sequence[Appointment]: ...
 
+    def list_all(self) -> Sequence[Appointment]:
+        """Todos os agendamentos, em qualquer status, para o painel da equipe (H1:
+        `GET /appointments`). A ordenação por `start_at` é responsabilidade de quem lê,
+        não deste port."""
+        ...
+
 
 @runtime_checkable
 class ServiceCatalog(Protocol):

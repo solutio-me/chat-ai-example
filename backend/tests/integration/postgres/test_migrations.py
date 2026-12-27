@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 
 
 def test_migrate_is_idempotent(db_pool: ConnectionPool) -> None:
-    expected_versions = [path.name for path in pending_migrations()]
+    expected_versions = {path.name for path in pending_migrations()}
 
     # A fixture (conftest) já rodou `migrate()` uma vez antes deste teste começar;
     # as duas chamadas abaixo não deveriam ter mais nada pendente.
@@ -28,8 +28,15 @@ def test_migrate_is_idempotent(db_pool: ConnectionPool) -> None:
 
     with db_pool.connection() as conn, conn.cursor() as cur:
         cur.execute("SELECT version FROM schema_migrations ORDER BY version")
-        applied = [row[0] for row in cur.fetchall()]
-    assert applied == expected_versions
+        applied = {row[0] for row in cur.fetchall()}
+    # Subconjunto, não igualdade (revisão do #22, rodada 3): `barber_house` é o
+    # Postgres local COMPARTILHADO entre worktrees/branches, e `schema_migrations`
+    # não é limpo pela fixture (só `appointments`/`handoffs` via TRUNCATE) — outro
+    # ticket pode já ter aplicado, nessa mesma base, uma migration que não existe no
+    # diretório `migrations/` desta worktree (ex.: `002_kb.sql`, da feature de KB).
+    # Esse teste só garante que as migrations DESTA worktree foram aplicadas; não
+    # é dele exigir que a tabela de controle não tenha mais nada, isolado ou não.
+    assert expected_versions <= applied
 
 
 def test_overlapping_insert_rejected_by_database_constraint(db_pool: ConnectionPool) -> None:

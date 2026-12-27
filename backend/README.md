@@ -108,6 +108,7 @@ código-fonte, só em `.env`, fora do versionamento):
 | `ANTHROPIC_MODEL` | Modelo usado pelo agente |
 | `AGENT_MODE` | `scripted` (fluxo roteirizado) ou `real` |
 | `USE_MCP` | Liga o wrapper MCP fino (opcional) sobre as ferramentas |
+| `CORS_ALLOW_ORIGINS` | Origens liberadas para CORS (lista separada por vírgula), só para desenvolvimento do Flutter Web em outra porta (`flutter run`). Vazia por padrão — em gravação/produção o frontend é servido pela mesma origem (H1), sem CORS. |
 
 `Settings.from_env()` valida na fronteira e levanta `SettingsError` listando toda
 variável inválida de uma vez (`AGENT_MODE` fora de `scripted`/`real`, `BUSINESS_TZ`
@@ -118,6 +119,22 @@ expõem essas duas; `barber_demo.infrastructure.logging.configure_logging()` faz
 mesmo (recursivamente, por substring de nome de campo) para qualquer campo logado via
 `extra={"fields": {...}}`, que fica sob a chave `"fields"` do JSON — nunca misturado
 com `level`/`logger`/`message`.
+
+## API do painel da equipe (H1)
+
+`barber_demo.interfaces.http.app.create_app()` monta `GET /health`, `/appointments`,
+`/handoffs` e `/events` (SSE), mais os estáticos do Flutter Web (`frontend/build/web`,
+com fallback de SPA — sem o build, a API sobe do mesmo jeito e só avisa no log).
+
+- **Sem autenticação.** `GET /appointments` e `GET /handoffs` não exigem login e
+  devolvem dados pessoais (`customer_name`, `summary`), ainda que fictícios. Decisão
+  registrada (revisão do #22, confirmada pelo PM): aceitável só para esta demo local,
+  com dados 100% inventados. **Nunca publicar em host público sem autenticação.**
+- **`GET /health.db` testa a conexão de verdade**, não só se `DATABASE_URL` está
+  configurada (`barber_demo.interfaces.http.main._ping_database`, uma conexão curta,
+  não o pool) — `docs/api-contract.md` §9 só permite `"ok"`/`"down"`, por isso não há
+  um terceiro valor tipo "configured" para quando a URL existe mas o Postgres não
+  responde.
 
 ## Fora de escopo aqui (B0)
 

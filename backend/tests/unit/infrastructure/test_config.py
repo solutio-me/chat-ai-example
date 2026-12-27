@@ -9,6 +9,7 @@ def test_defaults_when_env_is_empty() -> None:
     assert settings.now_override is None
     assert settings.agent_mode == "scripted"
     assert settings.use_mcp is False
+    assert settings.cors_allow_origins == ()
 
 
 def test_reads_every_declared_env_var() -> None:
@@ -30,6 +31,13 @@ def test_reads_every_declared_env_var() -> None:
     assert settings.anthropic_model == "some-model"
     assert settings.agent_mode == "real"
     assert settings.use_mcp is True
+
+
+def test_cors_allow_origins_splits_strips_and_drops_empty_entries() -> None:
+    settings = Settings.from_env(
+        {"CORS_ALLOW_ORIGINS": "http://localhost:5173, http://127.0.0.1:5173 ,,"}
+    )
+    assert settings.cors_allow_origins == ("http://localhost:5173", "http://127.0.0.1:5173")
 
 
 def test_repr_never_leaks_secrets() -> None:
