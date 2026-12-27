@@ -48,6 +48,17 @@ DEFAULT_MAX_TOOL_ITERATIONS = 6
 
 DEFAULT_TOP_K = 3
 
+_MAX_EMPTY_TEXT_RETRIES = 2
+"""Observado ao vivo (E1, #27): depois de um tool_use (ex.: `handoff_to_human`), o
+modelo às vezes devolve uma resposta final sem texto e sem nova chamada de
+ferramenta (~10% das vezes no caso de cancelamento, mesmo com instrução explícita no
+prompt para sempre responder algo). Não é uma chamada de ferramenta pendente — não
+conta como iteração de `max_tool_iterations` — é só o modelo pedido de novo, com o
+mesmo histórico, para terminar o turno com texto de verdade. Uma única tentativa
+extra ainda deixava ~2% de vazio duas vezes seguidas (medido ao vivo, 1/50); 2
+tentativas cobrem isso sem risco real de loop (nunca trava o turno à toa — no pior
+caso, segue com o que tiver)."""
+
 # Ferramentas cujo resultado de sucesso vira um cartão no painel (H1/H2). Sem
 # ferramenta de desconto/reembolso nessa lista — nem em lugar nenhum: o único caminho
 # para reembolso/reclamação é `handoff_to_human` (ver docstring de `prompts.py`).
@@ -120,6 +131,7 @@ class AgentService:
 
         messages: list[LlmMessage] = [*history, user_message]
         iterations = 0
+        empty_text_retries = 0
 
         while True:
             try:
@@ -133,6 +145,13 @@ class AgentService:
                 return
 
             if not response.tool_calls:
+                if not response.text.strip() and empty_text_retries < _MAX_EMPTY_TEXT_RETRIES:
+                    empty_text_retries += 1
+                    _logger.warning(
+                        "agent.empty_final_text_retry",
+                        extra={"fields": {"session_id": session_id, "attempt": empty_text_retries}},
+                    )
+                    continue
                 yield from self._finish_turn(session_id, response)
                 _log_turn_done(session_id, iterations, turn_started_at)
                 return

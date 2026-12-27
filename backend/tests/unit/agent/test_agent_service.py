@@ -101,6 +101,70 @@ def test_turn_without_tool_call_is_typing_token_done() -> None:
     assert [type(event) for event in events] == [TypingEvent, TokenEvent, DoneEvent]
 
 
+def test_empty_final_text_after_tool_call_retries_once() -> None:
+    """E1 (#27): observado ao vivo — depois de um tool_use, o modelo às vezes
+    devolve texto vazio e nenhuma chamada nova. Não é um erro nem uma iteração de
+    ferramenta: o agente pede de novo, uma vez, com o mesmo histórico."""
+    tool_call = ToolCall(
+        id="call-1", name="handoff_to_human", arguments={"reason": "complaint", "summary": "x"}
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text=""),  # resposta final vazia, sem tool_calls
+            LlmResponse(text="A team member will follow up shortly."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"handoff_to_human": ToolResult(ok=True, data={"handoff_id": "ho_1"})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    assert [type(event) for event in events] == [
+        TypingEvent,
+        ToolEvent,
+        ToolEvent,
+        HandoffEvent,
+        TokenEvent,
+        DoneEvent,
+    ]
+    token = events[-2]
+    assert isinstance(token, TokenEvent)
+    assert token.text == "A team member will follow up shortly."
+    assert len(llm.calls) == 3
+
+
+def test_empty_final_text_retry_is_capped() -> None:
+    """Se todas as novas tentativas também vierem vazias, o turno termina mesmo
+    assim — nunca trava pedindo de novo indefinidamente."""
+    tool_call = ToolCall(id="call-1", name="handoff_to_human", arguments={"reason": "complaint"})
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text=""),
+            LlmResponse(text=""),
+            LlmResponse(text=""),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"handoff_to_human": ToolResult(ok=True, data={"handoff_id": "ho_1"})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    assert [type(event) for event in events] == [
+        TypingEvent,
+        ToolEvent,
+        ToolEvent,
+        HandoffEvent,
+        DoneEvent,
+    ]
+    assert len(llm.calls) == 4
+
+
 def test_tool_iteration_limit_stops_with_error_and_no_done() -> None:
     tool_call = ToolCall(id="call-x", name="get_free_slots", arguments={})
     llm = ScriptedLlmClient([LlmResponse(text="", tool_calls=(tool_call,)) for _ in range(10)])
