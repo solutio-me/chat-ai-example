@@ -42,9 +42,11 @@ def db_pool() -> Iterator[ConnectionPool]:
 
     pool = ConnectionPool(conninfo=database_url, min_size=1, max_size=4, open=True)
     with pool.connection() as conn, conn.cursor() as cur:
-        # Isolamento entre testes: cada um parte de agenda/handoffs vazios, mas
+        # Isolamento entre testes: cada um parte de agenda/handoffs/kb_chunks vazios
+        # (kb_chunks acrescentado pelo R3, para os testes de
+        # `test_knowledge_repository.py` não verem trechos de outro teste), mas
         # mantém um serviço válido (FK de appointments.service_id).
-        cur.execute("TRUNCATE appointments, handoffs")
+        cur.execute("TRUNCATE appointments, handoffs, kb_chunks")
         cur.execute(_SEED_HAIRCUT_SQL)
     try:
         yield pool

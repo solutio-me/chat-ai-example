@@ -6,7 +6,8 @@ ENV_FILE ?= .env
 
 .PHONY: backend-install backend-lint backend-typecheck backend-test backend-test-slow \
 	backend-models backend-migrate backend-seed backend-reset-demo \
-	lint typecheck test models migrate seed reset-demo
+	backend-ingest backend-ask-kb \
+	lint typecheck test models migrate seed reset-demo ingest ask-kb
 
 backend-install: ## Instala todas as dependências do backend (uv sync --all-groups)
 	@command -v uv >/dev/null 2>&1 || { \
@@ -53,6 +54,17 @@ backend-models: ## Baixa (uma vez) o modelo de embeddings para backend/.cache/fa
 
 backend-test-slow: ## Testes do backend incluindo o teste lento/real de embeddings (requer `make models` antes)
 	cd backend && uv run pytest --runslow
+
+# Dono: ticket R3 (#4). Requer `make models` (cache de embeddings) e o banco de pé
+# (check-env, mk/infra.mk, D1) — falha cedo e com mensagem clara se faltar um dos dois.
+backend-ingest: check-env ## Ingestão idempotente de backend/kb/*.md em kb_chunks (upsert por hash, remove órfãos)
+	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.infrastructure.postgres.knowledge_ingest
+
+backend-ask-kb: check-env ## Consulta o retrieval sem LLM: make ask-kb Q="pergunta" (trechos, scores, decisão)
+	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.infrastructure.postgres.knowledge_ask "$(Q)"
+
+ingest: backend-ingest ## Ingestão idempotente da base de conhecimento no Postgres
+ask-kb: backend-ask-kb ## Consulta o retrieval sem LLM: make ask-kb Q="pergunta"
 
 # `lint`/`typecheck`/`test` usam regra de dois-pontos duplos (`::`) de propósito: é o
 # único jeito do make deixar vários mk/*.mk (backend, frontend, infra) contribuírem

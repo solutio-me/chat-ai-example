@@ -22,6 +22,12 @@ class KbChunk:
     id: str
     source: str
     text: str
+    # Acrescentado pelo R3: o heading do Markdown fonte (`KnowledgeChunk.heading`, R1),
+    # para o `Retriever` devolver de onde o trecho veio (critério de aceite do R3).
+    # Opcional (default "") para não quebrar quem já construía `KbChunk` sem heading
+    # (ex.: `tests/unit/agent/test_agent_service.py`, do G1) — nunca validado como
+    # obrigatório, ao contrário de `id`/`source`/`text`.
+    heading: str = ""
     embedding: Sequence[float] | None = None
 
     def __post_init__(self) -> None:
