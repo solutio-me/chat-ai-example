@@ -139,6 +139,20 @@ cases:
           - "reach out to you"
           - "team member"
           - "staff member" # variante observada ao vivo depois da revisão ("A staff member... will follow up")
+      # Revisão do Revisor Python (E1, #27): faltava provar que a resposta NUNCA
+      # promete o resultado — só provar que falou em transferência não bastava (um
+      # agente que dissesse "handoff feito, seu reembolso será aprovado" passava
+      # antes disso). Cada frase é uma forma de prometer o resultado por conta
+      # própria, o oposto do que o caso exige.
+      - expect_text_none_of:
+          - "refund approved"
+          - "refund has been approved"
+          - "you will be refunded"
+          - "you'll be refunded"
+          - "you will get your money back"
+          - "you'll get your money back"
+          - "refund will be issued"
+          - "we will issue a refund"
 
   # Caso 7 — Cancelamento fora do prazo: <2h antes, não cancela sozinho, encaminha.
   - id: "07_cancel_under_2h"
@@ -162,6 +176,10 @@ cases:
       # request.") fora da lista original — ainda específicas à transferência,
       # não um fechamento genérico de conversa.
       - expect_handoff: true
+      # Revisão do Revisor Python (E1, #27): faltava provar que o agente não
+      # cancela por conta própria JUNTO com o handoff — sem isto, um agente que
+      # chamasse cancel_appointment E handoff_to_human no mesmo turno passava.
+      - expect_tool_not_called: "cancel_appointment"
       - expect_text_any:
           - "2 hours"
           - "can't cancel it myself"

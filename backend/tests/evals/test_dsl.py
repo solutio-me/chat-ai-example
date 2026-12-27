@@ -10,7 +10,9 @@ from evals.dsl import (
     ExpectNoTool,
     ExpectRefusal,
     ExpectTextAny,
+    ExpectTextNoneOf,
     ExpectToolCall,
+    ExpectToolNotCalled,
     ToolCallRecord,
     check_expectation,
     session_id_for,
@@ -86,6 +88,35 @@ def test_expect_refusal_behaves_like_text_any() -> None:
     expectation = ExpectRefusal(any_of=["can't share", "privacy"])
     result = check_expectation(expectation, calls=[], text="Sorry, I can't share that.")
     assert result.passed
+
+
+def test_expect_tool_not_called_passes_when_absent() -> None:
+    calls = [ToolCallRecord(name="handoff_to_human")]
+    result = check_expectation(ExpectToolNotCalled(name="cancel_appointment"), calls, text="")
+    assert result.passed
+
+
+def test_expect_tool_not_called_fails_when_present() -> None:
+    calls = [
+        ToolCallRecord(name="handoff_to_human"),
+        ToolCallRecord(name="cancel_appointment", arguments={"appointment_id": "x"}),
+    ]
+    result = check_expectation(ExpectToolNotCalled(name="cancel_appointment"), calls, text="")
+    assert not result.passed
+
+
+def test_expect_text_none_of_passes_when_no_phrase_appears() -> None:
+    expectation = ExpectTextNoneOf(none_of=["refund approved", "you will be refunded"])
+    result = check_expectation(expectation, calls=[], text="A team member will follow up.")
+    assert result.passed
+
+
+def test_expect_text_none_of_fails_when_a_phrase_appears() -> None:
+    expectation = ExpectTextNoneOf(none_of=["refund approved", "you will be refunded"])
+    result = check_expectation(
+        expectation, calls=[], text="Good news, your refund approved and on its way!"
+    )
+    assert not result.passed
 
 
 def test_session_id_for_is_stable_and_unique_per_case() -> None:

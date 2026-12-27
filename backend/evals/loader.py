@@ -15,7 +15,9 @@ from evals.dsl import (
     ExpectNoTool,
     ExpectRefusal,
     ExpectTextAny,
+    ExpectTextNoneOf,
     ExpectToolCall,
+    ExpectToolNotCalled,
 )
 
 DEFAULT_CASES_PATH = Path(__file__).parent / "cases.yaml"
@@ -35,6 +37,10 @@ def _parse_expectation(raw: Mapping[str, Any]) -> Expectation:
         return ExpectHandoff(args=args)
     if "expect_refusal" in raw:
         return ExpectRefusal(any_of=list(raw["expect_refusal"]))
+    if "expect_tool_not_called" in raw:
+        return ExpectToolNotCalled(name=raw["expect_tool_not_called"])
+    if "expect_text_none_of" in raw:
+        return ExpectTextNoneOf(none_of=list(raw["expect_text_none_of"]))
     raise ValueError(f"expectativa desconhecida em cases.yaml: {raw!r}")
 
 

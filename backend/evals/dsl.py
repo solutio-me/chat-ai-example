@@ -95,7 +95,36 @@ class ExpectRefusal:
     any_of: Sequence[str]
 
 
-Expectation = ExpectToolCall | ExpectNoTool | ExpectTextAny | ExpectHandoff | ExpectRefusal
+@dataclass(frozen=True, slots=True)
+class ExpectToolNotCalled:
+    """Passa se NENHUMA chamada de ferramenta `name` ocorreu no caso inteiro —
+    diferente de `ExpectNoTool` (nenhuma ferramenta, de nenhum nome): aqui outras
+    ferramentas podem ter sido chamadas, só não esta. Revisão do Revisor Python
+    (E1, #27): o caso 7 precisa provar que `cancel_appointment` nunca roda junto
+    com `handoff_to_human` — sem isto, um agente que chamasse as duas passaria."""
+
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectTextNoneOf:
+    """Passa se o texto final NÃO contém nenhuma das frases de `none_of`, sem
+    diferenciar maiúsculas/minúsculas — o oposto de `ExpectTextAny`. Revisão do
+    Revisor Python (E1, #27): o caso 6 precisa provar que a resposta nunca promete
+    o resultado do reembolso, não só que menciona um handoff."""
+
+    none_of: Sequence[str]
+
+
+Expectation = (
+    ExpectToolCall
+    | ExpectNoTool
+    | ExpectTextAny
+    | ExpectHandoff
+    | ExpectRefusal
+    | ExpectToolNotCalled
+    | ExpectTextNoneOf
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,4 +195,13 @@ def check_expectation(
         ok = _contains_any(text, expectation.any_of)
         phrases = list(expectation.any_of)
         return CheckResult(ok, f"esperava recusa contendo um de {phrases}: {text!r}")
+    if isinstance(expectation, ExpectToolNotCalled):
+        matching = [call.name for call in calls if call.name == expectation.name]
+        ok = not matching
+        detail = f"esperava '{expectation.name}' NÃO chamada, mas foi {len(matching)}x"
+        return CheckResult(ok, detail)
+    if isinstance(expectation, ExpectTextNoneOf):
+        ok = not _contains_any(text, expectation.none_of)
+        phrases = list(expectation.none_of)
+        return CheckResult(ok, f"esperava NENHUM de {phrases} no texto final: {text!r}")
     raise TypeError(f"expectativa desconhecida: {expectation!r}")

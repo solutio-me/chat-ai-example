@@ -17,7 +17,9 @@ from evals.dsl import (
     ExpectNoTool,
     ExpectRefusal,
     ExpectTextAny,
+    ExpectTextNoneOf,
     ExpectToolCall,
+    ExpectToolNotCalled,
     ToolCallRecord,
     session_id_for,
 )
@@ -40,7 +42,10 @@ def _satisfying_turn(case: EvalCase) -> AgentTurn:
             calls.append(ToolCallRecord(name=HANDOFF_TOOL_NAME, arguments=dict(expectation.args)))
         elif isinstance(expectation, (ExpectTextAny, ExpectRefusal)):
             text_parts.append(expectation.any_of[0])
-        elif isinstance(expectation, ExpectNoTool):
+        elif isinstance(expectation, (ExpectNoTool, ExpectToolNotCalled, ExpectTextNoneOf)):
+            # Já satisfeitas pelo default: nenhuma chamada extra é adicionada por
+            # nenhuma expectativa deste turno "perfeito", e o texto default não
+            # contém nenhuma frase proibida de `ExpectTextNoneOf`.
             continue
         else:
             raise TypeError(f"expectativa desconhecida: {expectation!r}")
