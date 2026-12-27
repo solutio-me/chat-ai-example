@@ -22,6 +22,18 @@ def test_valid_chunk_with_embedding() -> None:
     assert chunk.embedding == (0.1, 0.2)
 
 
+def test_heading_defaults_to_empty_string() -> None:
+    chunk = KbChunk(id="chunk-1", source="horario.md", text="Aberto das 9h às 19h.")
+    assert chunk.heading == ""
+
+
+def test_heading_is_kept_verbatim() -> None:
+    chunk = KbChunk(
+        id="chunk-1", source="horario.md", text="Aberto das 9h às 19h.", heading="Hours"
+    )
+    assert chunk.heading == "Hours"
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
