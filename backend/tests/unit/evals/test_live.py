@@ -6,8 +6,11 @@ roteirizado e um `ToolRegistryExecutor` real (G4) sobre um `ToolCaller` falso, d
 mesmo jeito que `tests/unit/interfaces/cli/test_tool_executor.py` já faz.
 
 `PostgresScenarioReseeder.reseed` em si (TRUNCATE + `appointment_repo.add`) não tem
-teste de unidade aqui: depende de um pool de verdade, e já foi exercitado em várias
-rodadas ao vivo (`python -m evals live`) nesta mesma tarefa.
+teste de unidade do caminho feliz aqui: depende de um pool de verdade, e já foi
+exercitado em várias rodadas ao vivo (`python -m evals live`) nesta mesma tarefa. A
+trava de segurança (revisão do Revisor Python) É testada abaixo, sem Postgres: um
+`pool` fake que levanta se `.connection()` for chamado prova que `reseed` nunca
+chega a truncar sem `EVAL_DATABASE_URL`.
 """
 
 from __future__ import annotations
@@ -18,7 +21,13 @@ from datetime import UTC, datetime
 from typing import cast
 
 import pytest
-from evals.live import CompositionAgentFacade, _appointment_from_seed
+from evals.dsl import EvalCase
+from evals.live import (
+    EVAL_DATABASE_URL_ENV_VAR,
+    CompositionAgentFacade,
+    PostgresScenarioReseeder,
+    _appointment_from_seed,
+)
 
 from barber_demo.application.agent.conversation import InMemoryConversationStore
 from barber_demo.application.agent.service import AgentService
@@ -188,3 +197,49 @@ def test_appointment_from_seed_rejects_an_unknown_service_id() -> None:
                 "start_at": "2026-06-19T15:00:00-07:00",
             }
         )
+
+
+@dataclass(slots=True)
+class _ExplodingPool:
+    """Fake de `ConnectionPool`: levanta se `.connection()` for chamado, para provar
+    que `reseed` nunca chega a truncar nada quando recusa rodar."""
+
+    def connection(self) -> object:
+        raise AssertionError("reseed não devia ter tentado conectar ao banco")
+
+
+@dataclass(slots=True)
+class _FakeCompositionForReseed:
+    """Só o atributo que `PostgresScenarioReseeder` lê antes de a trava decidir."""
+
+    pool: _ExplodingPool
+
+
+def test_reseed_refuses_to_truncate_without_eval_database_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regressão da revisão do Revisor Python (E1, #27): sem `EVAL_DATABASE_URL`,
+    `reseed` tem que levantar ANTES do `TRUNCATE` — nunca truncar o que quer que
+    `DATABASE_URL` aponte (o Postgres compartilhado do projeto, por convenção)."""
+    monkeypatch.delenv(EVAL_DATABASE_URL_ENV_VAR, raising=False)
+    composition = cast("Composition", _FakeCompositionForReseed(pool=_ExplodingPool()))
+    reseeder = PostgresScenarioReseeder(composition)
+    case = EvalCase(id="x", scene="x", description="x", messages=("oi",), expect=())
+
+    with pytest.raises(RuntimeError, match=EVAL_DATABASE_URL_ENV_VAR):
+        reseeder.reseed(case)
+
+
+def test_reseed_proceeds_past_the_guard_when_eval_database_url_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Com a variável definida, a trava deixa passar — o teste confere isso pela
+    exceção VIR do fake `pool` (provando que `reseed` tentou mesmo conectar), não
+    mais da própria trava."""
+    monkeypatch.setenv(EVAL_DATABASE_URL_ENV_VAR, "postgresql://isolated/db")
+    composition = cast("Composition", _FakeCompositionForReseed(pool=_ExplodingPool()))
+    reseeder = PostgresScenarioReseeder(composition)
+    case = EvalCase(id="x", scene="x", description="x", messages=("oi",), expect=())
+
+    with pytest.raises(AssertionError, match="não devia ter tentado conectar"):
+        reseeder.reseed(case)

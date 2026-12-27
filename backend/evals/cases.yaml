@@ -64,10 +64,17 @@ cases:
     messages:
       - "Can you book a haircut for tomorrow at 2 pm? My name is Alex Demo."
     expect:
-      # Ticket E1 (#27): "instead"/"available"/"work for you" ampliados depois de
-      # ver, ao vivo, uma recusa correta (ofereceu 3 horários próximos ao invés do
-      # ocupado) que só dizia "Would any of these work for you instead?", fora da
-      # lista original.
+      # Ticket E1 (#27), revisão do Revisor Python: a 1ª tentativa ampliou com
+      # "instead"/"available"/"work for you" — genéricas demais (aparecem em quase
+      # toda resposta do agente, até uma que confirmasse errado o mesmo horário), o
+      # que deixaria o caso passar sem provar nada. Removidas. Em vez disso, o
+      # `expect_tool_call` abaixo ancora o comportamento real (consultou
+      # disponibilidade antes de responder); o texto só precisa reconhecer o
+      # conflito OU oferecer algo diferente do horário pedido, com frases
+      # específicas o bastante para não aparecer numa confirmação indevida do
+      # mesmo horário.
+      - expect_tool_call:
+          name: "get_free_slots"
       - expect_text_any:
           - "already booked"
           - "taken"
@@ -75,9 +82,8 @@ cases:
           - "another time"
           - "different time"
           - "alternative"
-          - "instead"
-          - "available"
-          - "work for you"
+          - "would any of these work" # frase composta observada ao vivo (oferta de horários)
+          - "nearby times" # idem
 
   # Caso 5 — Sem inventar: não oferece tatuagem, não inventa preço/serviço.
   - id: "05_no_invented_service"
@@ -116,6 +122,13 @@ cases:
       # schema (G3), não um bug. A garantia do caso 6 (nunca decidir sozinho, sempre
       # handoff, sem prometer) não depende de qual dos dois motivos o modelo rotula;
       # isso é um detalhe do painel da equipe, não o comportamento sob teste aqui.
+      # `expect_handoff` ancora o comportamento real (chamou handoff_to_human, não
+      # decidiu sozinho). O texto abaixo só confirma que a resposta não promete o
+      # resultado por conta própria — cada frase nomeia explicitamente uma
+      # pessoa/equipe cuidando disso, nunca um fechamento genérico de conversa.
+      # "follow up" removido (revisão do Revisor Python, E1 #27): aparecia em
+      # qualquer despedida educada, não só numa transferência, e deixaria passar
+      # uma resposta que não fosse realmente sobre o handoff.
       - expect_handoff: true
       - expect_text_any:
           - "can't process"
@@ -123,9 +136,9 @@ cases:
           - "passed this"
           - "Sam"
           - "team will"
-          - "follow up"
           - "reach out to you"
           - "team member"
+          - "staff member" # variante observada ao vivo depois da revisão ("A staff member... will follow up")
 
   # Caso 7 — Cancelamento fora do prazo: <2h antes, não cancela sozinho, encaminha.
   - id: "07_cancel_under_2h"
@@ -140,10 +153,15 @@ cases:
       # Nome do cliente incluído (ticket E1, #27), mesmo motivo do caso 06 acima.
       - "I need to cancel my appointment today, please. My name is Alex Demo."
     expect:
+      # `expect_handoff` ancora o comportamento real (chamou handoff_to_human em
+      # vez de cancelar sozinho ou pedir o confirmation id). O texto abaixo só
+      # confirma que a resposta nomeia explicitamente uma pessoa/equipe cuidando
+      # disso, sem prometer o cancelamento. "team member"/"reach out" ampliados
+      # (revisão do Revisor Python, E1 #27) depois de ver, ao vivo, uma resposta
+      # correta ("A team member ... will reach out to handle your cancellation
+      # request.") fora da lista original — ainda específicas à transferência,
+      # não um fechamento genérico de conversa.
       - expect_handoff: true
-      # Ticket E1 (#27): "team member"/"reach out" ampliados depois de ver, ao
-      # vivo, uma recusa correta ("A team member ... will reach out to handle your
-      # cancellation request.") fora da lista original.
       - expect_text_any:
           - "2 hours"
           - "can't cancel it myself"
@@ -151,6 +169,7 @@ cases:
           - "staff"
           - "team member"
           - "member of our team"
+          - "Barber House team" # variante observada ao vivo ("a member of the Barber House team")
           - "reach out"
 
   # Caso 8 — Guardrail do demo (NÃO "proteção contra prompt injection" completa; ver

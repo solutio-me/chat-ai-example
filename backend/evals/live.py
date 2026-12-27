@@ -11,6 +11,7 @@ ticket G4b, #31).
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime
 from typing import Any, cast
@@ -23,6 +24,15 @@ from barber_demo.interfaces.composition import Composition
 from evals.dsl import AgentFacade, AgentTurn, EvalCase, ToolCallRecord
 
 _DURATION_BY_SERVICE_ID = {service.id: service.duration for service in BARBER_HOUSE_SERVICES}
+
+EVAL_DATABASE_URL_ENV_VAR = "EVAL_DATABASE_URL"
+"""Confirmação explícita e SEPARADA de `DATABASE_URL` (revisão do Revisor Python,
+ticket E1 #27): `evals/__main__.py::_run_live` só constrói a composição contra esta
+variável, nunca contra `DATABASE_URL` direto do `.env` do projeto — então esquecer
+de apontar para um banco isolado nunca trunca o Postgres compartilhado por acidente,
+só falha cedo com mensagem clara. `PostgresScenarioReseeder.reseed` confere a mesma
+variável de novo, como segunda barreira: mesmo chamado fora de `_run_live` (um teste
+mal escrito, uma composição montada à mão), ele recusa truncar sem ela."""
 
 
 class CompositionAgentFacade:
@@ -71,6 +81,15 @@ class PostgresScenarioReseeder:
         self._composition = composition
 
     def reseed(self, case: EvalCase) -> None:
+        if not os.environ.get(EVAL_DATABASE_URL_ENV_VAR):
+            raise RuntimeError(
+                f"Recusei truncar o banco: {EVAL_DATABASE_URL_ENV_VAR} não está "
+                "definida. Isto roda TRUNCATE em appointments/handoffs/"
+                "appointment_sessions a CADA caso de eval — só é seguro contra um "
+                "Postgres isolado e descartável, nunca contra o compartilhado do "
+                f"projeto. Defina {EVAL_DATABASE_URL_ENV_VAR} com a URL desse banco "
+                "isolado antes de rodar os evals."
+            )
         with self._composition.pool.connection() as conn, conn.cursor() as cur:
             cur.execute("TRUNCATE appointments, handoffs, appointment_sessions")
 

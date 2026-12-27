@@ -16,11 +16,12 @@ ar) sai com mensagem clara, nunca um stack trace — mesmo critério do G4b, #31
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 
 from evals.fakes import build_all_passing_facade, build_one_failing_facade
-from evals.live import build_live_facade_and_reseeder
+from evals.live import EVAL_DATABASE_URL_ENV_VAR, build_live_facade_and_reseeder
 from evals.loader import load_cases
 from evals.runner import run_and_report
 
@@ -33,8 +34,29 @@ def _run_live() -> int:
     from barber_demo.interfaces.composition import CompositionError, build_composition
 
     configure_logging()
+
+    # Revisão do Revisor Python (E1, #27): nunca construir a composição contra
+    # DATABASE_URL direto — `PostgresScenarioReseeder.reseed` (evals/live.py) roda
+    # TRUNCATE a cada caso, e DATABASE_URL do .env do projeto é, por convenção, o
+    # Postgres COMPARTILHADO entre agentes (usado por `make flow`/`make migrate`
+    # etc.). EVAL_DATABASE_URL é uma variável separada, de uso único: sem ela,
+    # falha aqui, nunca silenciosamente contra o banco compartilhado.
+    eval_database_url = os.environ.get(EVAL_DATABASE_URL_ENV_VAR)
+    if not eval_database_url:
+        print(
+            f"{EVAL_DATABASE_URL_ENV_VAR} não está definida. Os evals ao vivo rodam "
+            "TRUNCATE em appointments/handoffs a cada caso — nunca aponte isto para o "
+            "Postgres compartilhado do projeto. Defina "
+            f"{EVAL_DATABASE_URL_ENV_VAR} com a URL de um banco isolado e descartável, "
+            "exclusivo para rodar os evals, antes de 'make evals'.",
+            file=sys.stderr,
+        )
+        return 1
+
+    env = dict(os.environ)
+    env["DATABASE_URL"] = eval_database_url
     try:
-        settings = Settings.from_env()
+        settings = Settings.from_env(env)
     except SettingsError as exc:
         print(str(exc), file=sys.stderr)
         return 1

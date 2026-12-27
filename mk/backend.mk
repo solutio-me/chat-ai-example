@@ -77,10 +77,14 @@ flow: backend-flow ## Roda o fluxo da seção 3 contra o agente real e imprime a
 
 # Dono: ticket E1 (#27). Liga `python -m evals live` (evals/live.py) ao agente real:
 # mesmos requisitos do `flow` acima, MAIS a base de conhecimento ingerida (make
-# ingest). `evals/live.py` reseta o banco a cada caso (TRUNCATE) — nunca aponte
-# DATABASE_URL para o Postgres compartilhado do projeto ao rodar isto; use um banco
-# isolado e descartável, como já pede o G4b (#31) para os cenários de erro.
-backend-evals: check-env ## Roda os 10 casos de eval contra o agente real (requer chave Anthropic com saldo; banco isolado)
+# ingest). `evals/live.py` reseta o banco a cada caso (TRUNCATE): nunca contra
+# DATABASE_URL (que é, por convenção, o Postgres compartilhado do projeto) — é por
+# isso que EVAL_DATABASE_URL é uma variável SEPARADA, obrigatória e sem valor
+# padrão (revisão do Revisor Python): defina-a no seu .env (ou exporte antes de
+# `make evals`) com a URL de um banco isolado e descartável, nunca igual a
+# DATABASE_URL. Sem ela, `evals live` falha cedo com mensagem clara, não trunca
+# nada.
+backend-evals: check-env ## Roda os 10 casos de eval contra o agente real (requer EVAL_DATABASE_URL: banco isolado, nunca o compartilhado)
 	cd backend && uv run --env-file ../$(ENV_FILE) python -m evals live
 
 evals: backend-evals ## Roda os evals contra o agente real (passou/não passou, sem contagem)
