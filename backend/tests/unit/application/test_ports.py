@@ -41,6 +41,9 @@ class _FakeAppointmentRepository:
     def list_for_customer(self, customer_name: str) -> list[object]:
         return []
 
+    def list_all(self) -> list[object]:
+        return []
+
 
 class _FakeServiceCatalog:
     def get(self, service_id: str) -> object | None:

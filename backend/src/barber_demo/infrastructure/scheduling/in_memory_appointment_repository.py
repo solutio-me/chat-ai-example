@@ -40,3 +40,8 @@ class InMemoryAppointmentRepository:
             for appointment in self._by_id.values()
             if appointment.customer_name == customer_name
         )
+
+    def list_all(self) -> Sequence[Appointment]:
+        """Todos os agendamentos, em qualquer status (painel da equipe, H1). A ordenação
+        por `start_at` é responsabilidade de quem lê, não deste repositório."""
+        return tuple(self._by_id.values())

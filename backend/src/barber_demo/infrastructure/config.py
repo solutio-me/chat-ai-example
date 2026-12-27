@@ -75,6 +75,17 @@ def _parse_now_override(value: str | None, errors: list[str]) -> str | None:
     return value
 
 
+def _parse_cors_allow_origins(value: str) -> tuple[str, ...]:
+    """Lista de origens liberada só para desenvolvimento (`flutter run` em outra porta).
+
+    Vazia por padrão: em gravação/produção o Flutter é servido pela mesma origem (H1),
+    então não há CORS a configurar. Nenhuma validação de formato aqui — uma origem mal
+    escrita só significa que aquela origem específica não funciona, não é um erro fatal
+    de configuração do processo.
+    """
+    return tuple(origin.strip() for origin in value.split(",") if origin.strip())
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Configuração do processo, lida uma vez em `Settings.from_env()`.
@@ -84,6 +95,7 @@ class Settings:
     - `business_tz`: fuso IANA da barbearia fictícia, para interpretar "tomorrow afternoon".
     - `agent_mode`: "scripted" (fluxo roteirizado) ou "real" (agente de verdade).
     - `use_mcp`: liga o wrapper MCP fino (opcional) sobre as ferramentas.
+    - `cors_allow_origins`: origens liberadas para CORS, só em desenvolvimento (H1).
     """
 
     business_tz: str = "UTC"
@@ -93,6 +105,7 @@ class Settings:
     anthropic_model: str = ""
     agent_mode: str = "scripted"
     use_mcp: bool = False
+    cors_allow_origins: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -108,6 +121,7 @@ class Settings:
         now_override = _parse_now_override(source.get("NOW") or None, errors)
         agent_mode = _parse_agent_mode(source.get("AGENT_MODE", "scripted"), errors)
         use_mcp = _parse_bool("USE_MCP", source.get("USE_MCP", "false"), errors)
+        cors_allow_origins = _parse_cors_allow_origins(source.get("CORS_ALLOW_ORIGINS", ""))
 
         if errors:
             raise SettingsError("Configuração inválida: " + "; ".join(errors))
@@ -120,6 +134,7 @@ class Settings:
             anthropic_model=source.get("ANTHROPIC_MODEL", ""),
             agent_mode=agent_mode,
             use_mcp=use_mcp,
+            cors_allow_origins=cors_allow_origins,
         )
 
     def redacted(self) -> dict[str, str]:
@@ -132,6 +147,7 @@ class Settings:
             "anthropic_model": self.anthropic_model or _UNSET,
             "agent_mode": self.agent_mode,
             "use_mcp": str(self.use_mcp),
+            "cors_allow_origins": ",".join(self.cors_allow_origins) or _UNSET,
         }
 
     def __repr__(self) -> str:  # nunca deixar repr() vazar segredo em log acidental

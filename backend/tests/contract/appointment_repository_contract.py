@@ -83,6 +83,11 @@ def assert_appointment_repository_contract(repo: AppointmentRepository) -> None:
     assert [a.id for a in repo.list_for_customer("Jamie Demo")] == ["contract-2"]
     assert list(repo.list_for_customer("Nobody")) == []
 
+    # list_all(): todos os agendamentos, de qualquer cliente (painel da equipe, H1).
+    # Ordenação por start_at é responsabilidade de quem lê (H1 ordena de novo na rota),
+    # não deste port — só confere que os dois IDs aparecem.
+    assert {a.id for a in repo.list_all()} == {"contract-1", "contract-2"}
+
     # add() é upsert por id: é assim que Appointment.with_status() é persistido.
     cancelled = first.with_status(AppointmentStatus.CANCELLED)
     repo.add(cancelled)

@@ -115,6 +115,13 @@ class PostgresAppointmentRepository:
             rows = cur.fetchall()
         return [_to_appointment(row) for row in rows]
 
+    def list_all(self) -> Sequence[Appointment]:
+        """Todos os agendamentos, em qualquer status (painel da equipe, H1)."""
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT {_SELECT_COLUMNS} FROM appointments ORDER BY start_at")
+            rows = cur.fetchall()
+        return [_to_appointment(row) for row in rows]
+
 
 def _to_appointment(row: tuple[str, str, str, datetime, datetime, str]) -> Appointment:
     appointment_id, customer_name, service_id, start_at, end_at, status = row
