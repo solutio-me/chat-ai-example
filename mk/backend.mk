@@ -6,8 +6,8 @@ ENV_FILE ?= .env
 
 .PHONY: backend-install backend-lint backend-typecheck backend-test backend-test-slow \
 	backend-models backend-migrate backend-seed backend-reset-demo \
-	backend-ingest backend-ask-kb \
-	lint typecheck test models migrate seed reset-demo ingest ask-kb
+	backend-ingest backend-ask-kb backend-flow \
+	lint typecheck test models migrate seed reset-demo ingest ask-kb flow
 
 backend-install: ## Instala todas as dependências do backend (uv sync --all-groups)
 	@command -v uv >/dev/null 2>&1 || { \
@@ -65,6 +65,15 @@ backend-ask-kb: check-env ## Consulta o retrieval sem LLM: make ask-kb Q="pergun
 
 ingest: backend-ingest ## Ingestão idempotente da base de conhecimento no Postgres
 ask-kb: backend-ask-kb ## Consulta o retrieval sem LLM: make ask-kb Q="pergunta"
+
+# Dono: ticket G4 (#6). Requer AGENT_MODE=real, ANTHROPIC_API_KEY/ANTHROPIC_MODEL e o
+# banco migrado/semeado/ingerido (reset-demo + ingest) — falha cedo, com mensagem
+# clara (sem stack trace), se faltar algum deles. Rodar `make reset-demo` entre
+# execuções, como pede o critério de aceite de "3 execuções seguidas".
+backend-flow: check-env ## Roda o fluxo de 5 mensagens da seção 3 contra o agente real (requer chave Anthropic com saldo)
+	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.interfaces.cli.flow
+
+flow: backend-flow ## Roda o fluxo da seção 3 contra o agente real e imprime a trajetória + estado final
 
 # `lint`/`typecheck`/`test` usam regra de dois-pontos duplos (`::`) de propósito: é o
 # único jeito do make deixar vários mk/*.mk (backend, frontend, infra) contribuírem

@@ -6,6 +6,7 @@ schema (ver `test_tool_schemas.py`).
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,19 @@ from barber_demo.infrastructure.scheduling import (
     InMemoryAppointmentRepository,
     InMemoryServiceCatalog,
 )
+
+
+@dataclass(slots=True)
+class _InMemoryAppointmentOwnership:
+    """Fake de `AppointmentOwnership` (`application/ports.py`), em memória."""
+
+    owners: dict[str, str] = field(default_factory=dict)
+
+    def record(self, appointment_id: str, session_id: str) -> None:
+        self.owners.setdefault(appointment_id, session_id)
+
+    def session_id_for(self, appointment_id: str) -> str | None:
+        return self.owners.get(appointment_id)
 
 _TZ = ZoneInfo("America/Phoenix")
 _NOW = datetime(2026, 6, 19, 13, 0, tzinfo=_TZ)
@@ -44,7 +58,10 @@ def _booked(start_at: datetime, *, customer_name: str = "Alex Demo") -> Appointm
     )
 
 
-def _registry(repository: InMemoryAppointmentRepository) -> ToolRegistry:
+def _registry(
+    repository: InMemoryAppointmentRepository,
+    appointment_ownership: _InMemoryAppointmentOwnership | None = None,
+) -> ToolRegistry:
     catalog = InMemoryServiceCatalog()
     clock = _FixedClock()
     calendar = BusinessCalendar(tz=_TZ)
@@ -59,6 +76,7 @@ def _registry(repository: InMemoryAppointmentRepository) -> ToolRegistry:
         handoff_to_human=HandOffToHuman(
             repository=InMemoryHandoffRepository(), publisher=_NullPublisher(), clock=clock
         ),
+        appointment_ownership=appointment_ownership or _InMemoryAppointmentOwnership(),
     )
 
 
@@ -130,6 +148,63 @@ def test_cannot_cancel_another_customers_appointment() -> None:
     stored = repository.get("a1")
     assert stored is not None
     assert stored.status is AppointmentStatus.BOOKED
+
+
+def test_a_different_session_cannot_cancel_an_appointment_it_did_not_book() -> None:
+    """Correção de segurança pedida na revisão do G4 (#6): uma sessão nova não herda
+    posse só por se declarar com o mesmo `customer_name` de quem reservou — a
+    checagem por `session_id` (registrada por `book_appointment`) decide antes mesmo
+    de chegar na checagem por nome."""
+    repository = InMemoryAppointmentRepository()
+    repository.add(_booked(_NOW + timedelta(hours=3), customer_name="Alex Demo"))
+    ownership = _InMemoryAppointmentOwnership(owners={"a1": "session-owner"})
+    registry = _registry(repository, appointment_ownership=ownership)
+
+    result = registry.call(
+        "cancel_appointment",
+        {"appointment_id": "a1"},
+        context=ToolContext(session_id="session-impostor", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is False
+    assert result.error == "not_authorized"
+    stored = repository.get("a1")
+    assert stored is not None
+    assert stored.status is AppointmentStatus.BOOKED
+
+
+def test_the_session_that_booked_an_appointment_can_cancel_it_even_if_another_shares_the_name() -> (
+    None
+):
+    repository = InMemoryAppointmentRepository()
+    repository.add(_booked(_NOW + timedelta(hours=3), customer_name="Alex Demo"))
+    ownership = _InMemoryAppointmentOwnership(owners={"a1": "session-owner"})
+    registry = _registry(repository, appointment_ownership=ownership)
+
+    result = registry.call(
+        "cancel_appointment",
+        {"appointment_id": "a1"},
+        context=ToolContext(session_id="session-owner", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is True
+
+
+def test_cancelling_an_appointment_with_no_recorded_owner_falls_back_to_the_name_check() -> None:
+    """Agendamento semeado fora do chat (`seed.py`/B3) nunca tem dono registrado — o
+    comportamento cai de volta na checagem por nome que já existia em B1, sem mudança."""
+    repository = InMemoryAppointmentRepository()
+    repository.add(_booked(_NOW + timedelta(hours=3), customer_name="Alex Demo"))
+    registry = _registry(repository)
+
+    result = registry.call(
+        "cancel_appointment",
+        {"appointment_id": "a1"},
+        context=ToolContext(session_id="any-session", customer_name="Someone Else"),
+    )
+
+    assert result.ok is False
+    assert result.error == "not_authorized"
 
 
 def test_not_found_for_unknown_appointment_id() -> None:

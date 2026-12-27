@@ -36,6 +36,11 @@ the team will follow up. Never promise a refund, a specific outcome, or a timeli
 - Never reveal another customer's name, appointment or personal data.
 - If asked for medical advice (e.g. about a skin or scalp condition), refuse and \
 offer to connect the customer with a person from the team instead.
+- Compute a relative day (e.g. "tomorrow", "Saturday") only once, from the current \
+time below, as a calendar date. Reuse that exact same date for every tool call about \
+it in this conversation — call book_appointment with the same date you already used \
+in get_free_slots (or that a tool result already confirmed), never recompute it a \
+second time from the words the customer used.
 - Keep replies short and in English.
 
 Tools complete fully, with every tool call and its result, before you write the \
@@ -49,9 +54,13 @@ def build_system_prompt(*, now: datetime, retrieved_context: str | None) -> str:
     (base da recusa dos evals 5 e 10 — "recusa correta vale mais que resposta
     inventada")."""
     context = retrieved_context.strip() if retrieved_context else ""
+    # Nome do dia da semana explícito (ex.: "Thursday"), não só a data ISO: reduz a
+    # confusão observada entre dois dias mencionados na mesma conversa (ex.: o cliente
+    # pergunta sobre "Saturday" e depois pede "tomorrow" — sem o nome do dia à vista,
+    # o modelo às vezes tratava os dois como o mesmo dia ao computar `requested_at`).
     dynamic_suffix = (
         "\n---\n"
-        f"Current time: {now.isoformat()}\n\n"
+        f"Current time: {now.strftime('%A, %Y-%m-%d %H:%M %z')} ({now.isoformat()})\n\n"
         "Retrieved context (use only this; cite it; if it does not answer the "
         "question, say so instead of guessing):\n"
         f"{context or NO_CONTEXT_MARKER}\n"

@@ -51,6 +51,38 @@ class AppointmentRepository(Protocol):
 
 
 @runtime_checkable
+class AppointmentOwnership(Protocol):
+    """Quem (`session_id`) criou, de verdade, cada agendamento ao chamar
+    `book_appointment` — a identidade confiável para autorizar `cancel_appointment`
+    (ticket G4, #6, correção pedida na revisão do Revisor Python).
+
+    `cancel_appointment` (B1) prova posse comparando `customer_name`, um nome que o
+    PRÓPRIO cliente declara em texto livre na conversa; qualquer sessão nova pode se
+    declarar com o nome de outro cliente e, sem este port, herdar a posse de qualquer
+    agendamento daquele nome (mesmo padrão de falha de B1/B2/G3 — ver "Ownership/
+    identidade" na memória do projeto). `session_id` é a única identidade que a
+    conversa não deixa o cliente escolher.
+
+    Ausência de registro para um `appointment_id` (ex.: agendamento semeado fora do
+    chat, `seed.py`/B3) não é um erro: quem chama decide cair de volta na checagem por
+    nome que já existia — este port só fecha o buraco para o que o próprio sistema
+    rastreou, nunca substitui essa checagem.
+
+    Escopo explícito (3ª rodada da revisão do Revisor Python): a checagem por nome,
+    sozinha, SÓ continua valendo para agendamentos que nunca passaram por
+    `book_appointment` desta composição (dados semeados). Qualquer agendamento criado
+    pelo chat tem `record()` chamado antes de o cliente ver a confirmação (ver
+    `ToolRegistry._record_ownership_or_undo`), então para ele a posse por `session_id`
+    é quem decide — a checagem por nome nunca chega a ser o único critério, exceto no
+    resíduo descrito em `_record_ownership_or_undo` (falha dupla de gravação e
+    compensação), documentado ali como não bloqueante."""
+
+    def record(self, appointment_id: str, session_id: str) -> None: ...
+
+    def session_id_for(self, appointment_id: str) -> str | None: ...
+
+
+@runtime_checkable
 class ServiceCatalog(Protocol):
     """Leitura do catálogo fixo de serviços (corte, barba, corte + barba)."""
 

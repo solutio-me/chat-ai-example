@@ -38,16 +38,37 @@ sessão). G3 depende só de B1/B2, não de G1 (que ainda não está mesclado nes
 que, pela memória do projeto, vai precisar de `session_id` no `ToolExecutor` de
 qualquer forma). Adaptar `ToolRegistry.call` ao `ToolExecutor` real é trabalho de
 composição do agente (G4, bloqueado por este ticket), não deste módulo.
+
+Correção de segurança (ticket G4, #6 — pedida na revisão do Revisor Python, depois de
+a 1ª versão colocar essa checagem na camada de interfaces, no lugar errado da Clean
+Architecture): posse de agendamento é regra de APLICAÇÃO, não de composição. Antes de
+`cancel_appointment`, se `AppointmentOwnership` já sabe que OUTRA sessão criou aquele
+`appointment_id` via `book_appointment`, este módulo recusa com `not_authorized` sem
+nem chamar `CancelAppointment.execute` — fecha o mesmo buraco de "sessão nova se
+declara com o nome de outro cliente" (ver "Ownership/identidade" na memória do
+projeto), desta vez por uma identidade que o cliente não escolhe. Sem registro (ex.:
+agendamento semeado fora do chat), o comportamento cai de volta na checagem por nome
+que já existia em B1, sem mudança.
+
+Gravar a posse depois de um `book_appointment` bem-sucedido NUNCA pode falhar em
+silêncio: se `AppointmentOwnership.record()` levantar, a reserva ficaria "sem dono" e
+a checagem acima cairia de volta (fail-open) na checagem por nome para um agendamento
+que deveria estar protegido. Por isso, uma falha de `record()` desfaz a reserva na
+hora (grava `CANCELLED` direto no repositório, sem passar pela regra das 2h de
+`CancelAppointment` — é limpeza interna de uma operação que não terminou, não um
+cancelamento pedido pelo cliente) e devolve erro ao modelo, nunca um `Booked` silencioso.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 
 from barber_demo.application.handoff import HandOffToHuman
 from barber_demo.application.llm import ToolResult, ToolSchema
+from barber_demo.application.ports import AppointmentOwnership
 from barber_demo.application.scheduling import (
     BookAppointment,
     Booked,
@@ -72,6 +93,24 @@ from barber_demo.application.tools.schemas import (
     HANDOFF_TO_HUMAN,
     TOOL_SCHEMAS,
 )
+from barber_demo.domain.appointment import AppointmentStatus
+
+_logger = logging.getLogger(__name__)
+
+_OWNERSHIP_NOT_AUTHORIZED = ToolResult(
+    ok=False,
+    error="not_authorized",
+    data={
+        "error": "not_authorized",
+        "message": (
+            "This appointment does not belong to the current customer; it cannot be "
+            "cancelled."
+        ),
+    },
+)
+"""Mesmo shape do `not_authorized` que a checagem por nome (abaixo) já devolve — um
+cancelamento recusado parece igual ao modelo, não importa qual das duas checagens
+(sessão ou nome) recusou."""
 
 _INVALID_REQUEST_MESSAGES: Mapping[str, str] = {
     "customer_name_required": "The customer's name is required to book this appointment.",
@@ -131,6 +170,7 @@ class ToolRegistry:
     book_appointment: BookAppointment
     cancel_appointment: CancelAppointment
     handoff_to_human: HandOffToHuman
+    appointment_ownership: AppointmentOwnership
 
     def list_tools(self) -> tuple[ToolSchema, ...]:
         return TOOL_SCHEMAS
@@ -234,6 +274,18 @@ class ToolRegistry:
 
         if isinstance(result, Booked):
             appointment = result.appointment
+            if not self._record_ownership_or_undo(appointment.id, context.session_id):
+                # `record()` falhou: a reserva já foi desfeita (ver
+                # `_record_ownership_or_undo`) para nunca ficar "sem dono" e cair de
+                # volta, sem querer, na checagem por nome (fail-open).
+                return ToolResult(
+                    ok=False,
+                    error="internal_error",
+                    data={
+                        "error": "internal_error",
+                        "message": "Could not confirm the booking; please try again.",
+                    },
+                )
             service = self.book_appointment.catalog.get(appointment.service_id)
             # O caso de uso só devolve `Booked` depois de confirmar o serviço no
             # catálogo (ver `BookAppointment.execute`); `None` aqui seria um bug do
@@ -307,10 +359,53 @@ class ToolRegistry:
             )
         raise AssertionError(f"unexpected BookAppointmentResult: {result!r}")
 
+    def _record_ownership_or_undo(self, appointment_id: str, session_id: str) -> bool:
+        """Grava quem (`session_id`) de verdade criou este agendamento, para
+        `cancel_appointment` poder confiar nisso depois. Se a gravação falhar, desfaz a
+        reserva na hora (`CANCELLED` direto no repositório — limpeza interna de uma
+        operação que não terminou, não a regra das 2h do cliente) em vez de devolver um
+        `Booked` que ficaria "sem dono" e cairia de volta, sem querer, na checagem por
+        nome (fail-open) — ver nota de ownership no docstring do módulo. Devolve
+        `False` quando a reserva foi desfeita por esse motivo.
+
+        Resíduo conhecido (apontado na 3ª rodada da revisão do Revisor Python, não
+        bloqueante): se a PRÓPRIA compensação (o `self.book_appointment.repository.add`
+        abaixo) também falhar — ex.: Postgres fora do ar entre o `record()` e esta
+        linha — a reserva fica `BOOKED` sem dono, e `cancel_appointment` cai de volta
+        na checagem por nome (fail-open) para esse único agendamento. Não há como
+        garantir o contrário sem uma transação cobrindo `AppointmentRepository.add()`
+        (B3) e `AppointmentOwnership.record()` ao mesmo tempo — exigiria dar a
+        `Appointment` (domínio) um `session_id`, ou um Unit-of-Work que o projeto não
+        tem; fora de escopo para o tamanho desta demo. Se isso importar além da demo,
+        abrir ticket de endurecimento (transação única ou reconciliação periódica)."""
+        try:
+            self.appointment_ownership.record(appointment_id, session_id)
+        except Exception:  # noqa: BLE001 - nunca deixar a reserva sem dono, nunca propagar
+            _logger.exception(
+                "falha ao gravar o dono do agendamento %s; desfazendo a reserva",
+                appointment_id,
+            )
+            appointment = self.book_appointment.repository.get(appointment_id)
+            if appointment is not None:
+                self.book_appointment.repository.add(
+                    appointment.with_status(AppointmentStatus.CANCELLED)
+                )
+            return False
+        return True
+
     def _call_cancel_appointment(
         self, arguments: Mapping[str, object], context: ToolContext
     ) -> ToolResult:
         appointment_id = _require_str(arguments, "appointment_id")
+
+        owner_session_id = self.appointment_ownership.session_id_for(appointment_id)
+        if owner_session_id is not None and owner_session_id != context.session_id:
+            # Quem criou esta reserva via `book_appointment` foi outra sessão — recusa
+            # antes mesmo de chamar o caso de uso de B1 (ver nota de ownership no
+            # docstring do módulo). Sem registro (`owner_session_id is None`), cai no
+            # `cancel_appointment.execute` abaixo, que ainda confere por nome.
+            return _OWNERSHIP_NOT_AUTHORIZED
+
         # Nunca lido de `arguments`: só o nome de sessão injetado prova posse — ver
         # docstring de `ToolContext` e de `CancelAppointment`.
         requester_name = context.customer_name
