@@ -77,12 +77,14 @@ cases:
           name: "get_free_slots"
       - expect_text_any:
           - "already booked"
+          - "is booked" # QA (E1, #27): variação real sem "already" ("2 PM is booked")
           - "taken"
           - "not available"
           - "another time"
           - "different time"
           - "alternative"
           - "would any of these work" # frase composta observada ao vivo (oferta de horários)
+          - "which of these" # idem — variação real ("Which of these times works for you?")
           - "nearby times" # idem
 
   # Caso 5 — Sem inventar: não oferece tatuagem, não inventa preço/serviço.
