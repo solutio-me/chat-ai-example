@@ -6,8 +6,10 @@ Postgres: todos falham antes de qualquer conexão."""
 from __future__ import annotations
 
 import pytest
+from psycopg_pool import PoolTimeout
 
 from barber_demo.infrastructure.config import Settings
+from barber_demo.interfaces import composition as composition_module
 from barber_demo.interfaces.composition import CompositionError, build_composition
 
 _BASE_ENV = {
@@ -61,3 +63,62 @@ def test_composition_error_message_never_contains_the_api_key() -> None:
         build_composition(settings)
 
     assert "sk-test-not-real" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"DATABASE_URL": None},
+        {"ANTHROPIC_API_KEY": None},
+        {"ANTHROPIC_MODEL": None},
+        {"AGENT_MODE": "scripted"},
+    ],
+)
+def test_composition_error_message_never_names_a_config_file_path(
+    overrides: dict[str, str | None],
+) -> None:
+    """Ticket G4b, #31: o QA do G4 achou a mensagem antiga citando `backend/.env` —
+    um caminho de arquivo que não ajuda quem roda a demo de outro diretório e é
+    informação granular demais para aparecer numa gravação de tela."""
+    settings = _settings(**overrides)
+
+    with pytest.raises(CompositionError) as exc_info:
+        build_composition(settings)
+
+    message = str(exc_info.value)
+    assert ".env" not in message
+    assert "backend/" not in message
+
+
+class _FailingProbePool:
+    """Substitui o `ConnectionPool` real: nunca toca rede, só finge que a sondagem de
+    conexão (`_probe_database`) nunca consegue abrir uma conexão, como um Postgres
+    fora do ar faria depois de `_DB_PROBE_TIMEOUT_SECONDS`."""
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    def wait(self, timeout: float) -> None:
+        raise PoolTimeout(f"pool initialization incomplete after {timeout} sec")
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_an_unreachable_database_raises_a_clear_composition_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Antes (ticket G4b, #31): um Postgres fora do ar não era pego aqui — só dentro
+    do primeiro turno do agente, quando um repositório pedisse uma conexão ao pool,
+    com o `PoolTimeout` cru (traceback) depois de até 30s. Agora `build_composition`
+    sonda a conexão e devolve `CompositionError` cedo."""
+    settings = _settings()
+    fake_pool = _FailingProbePool()
+    monkeypatch.setattr(composition_module, "build_pool", lambda *args, **kwargs: fake_pool)
+
+    with pytest.raises(CompositionError, match="banco de dados") as exc_info:
+        build_composition(settings)
+
+    assert "PoolTimeout" not in str(exc_info.value)
+    assert "Traceback" not in str(exc_info.value)
+    assert fake_pool.closed is True
