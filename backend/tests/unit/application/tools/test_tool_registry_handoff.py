@@ -6,6 +6,7 @@ ticket.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -19,6 +20,19 @@ from barber_demo.infrastructure.scheduling import (
     InMemoryAppointmentRepository,
     InMemoryServiceCatalog,
 )
+
+
+@dataclass(slots=True)
+class _InMemoryAppointmentOwnership:
+    """Fake de `AppointmentOwnership` (`application/ports.py`), em memória."""
+
+    owners: dict[str, str] = field(default_factory=dict)
+
+    def record(self, appointment_id: str, session_id: str) -> None:
+        self.owners.setdefault(appointment_id, session_id)
+
+    def session_id_for(self, appointment_id: str) -> str | None:
+        return self.owners.get(appointment_id)
 
 _TZ = UTC
 _NOW = datetime(2026, 6, 18, 13, 0, tzinfo=_TZ)
@@ -54,6 +68,7 @@ def _registry(
         ),
         cancel_appointment=CancelAppointment(repository=appointment_repository, clock=clock),
         handoff_to_human=HandOffToHuman(repository=repository, publisher=publisher, clock=clock),
+        appointment_ownership=_InMemoryAppointmentOwnership(),
     )
 
 

@@ -6,6 +6,7 @@ G3): cada ferramenta devolve os resultados do contrato (`docs/arquitetura-demo.m
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,22 @@ from barber_demo.infrastructure.scheduling import (
     InMemoryAppointmentRepository,
     InMemoryServiceCatalog,
 )
+
+
+@dataclass(slots=True)
+class _InMemoryAppointmentOwnership:
+    """Fake de `AppointmentOwnership` (`application/ports.py`), em memória."""
+
+    owners: dict[str, str] = field(default_factory=dict)
+    raise_on_record: bool = False
+
+    def record(self, appointment_id: str, session_id: str) -> None:
+        if self.raise_on_record:
+            raise RuntimeError("boom")
+        self.owners.setdefault(appointment_id, session_id)
+
+    def session_id_for(self, appointment_id: str) -> str | None:
+        return self.owners.get(appointment_id)
 
 _TZ = ZoneInfo("America/Phoenix")
 _NOW = datetime(2026, 6, 18, 13, 0, tzinfo=_TZ)  # fixture de docs/arquitetura-demo.md §4.2
@@ -37,6 +54,7 @@ class _NullPublisher:
 def _registry(
     repository: InMemoryAppointmentRepository | None = None,
     appointment_id: str = "appointment-1",
+    appointment_ownership: _InMemoryAppointmentOwnership | None = None,
 ) -> ToolRegistry:
     catalog = InMemoryServiceCatalog()
     repo = repository if repository is not None else InMemoryAppointmentRepository()
@@ -57,6 +75,7 @@ def _registry(
         handoff_to_human=HandOffToHuman(
             repository=InMemoryHandoffRepository(), publisher=_NullPublisher(), clock=clock
         ),
+        appointment_ownership=appointment_ownership or _InMemoryAppointmentOwnership(),
     )
 
 
@@ -202,6 +221,39 @@ def test_book_appointment_rejects_malformed_requested_at_without_raising() -> No
 
     assert result.ok is False
     assert result.error == "invalid_requested_at"
+
+
+def test_book_appointment_records_the_creating_session_as_the_owner() -> None:
+    """Correção de segurança pedida na revisão do G4 (#6): quem prova posse em
+    `cancel_appointment` é a sessão que de verdade chamou `book_appointment`, não um
+    nome autodeclarado depois."""
+    ownership = _InMemoryAppointmentOwnership()
+    registry = _registry(appointment_ownership=ownership)
+
+    registry.call("book_appointment", _BOOK_ARGS, context=_CONTEXT)
+
+    assert ownership.session_id_for("appointment-1") == "session-1"
+
+
+def test_a_failure_recording_ownership_undoes_the_booking_instead_of_leaving_it_unowned() -> (
+    None
+):
+    """Se `AppointmentOwnership.record()` levantar, a reserva NUNCA pode sobreviver
+    sem dono — isso cairia de volta (fail-open) na checagem por nome em
+    `cancel_appointment` para um agendamento que deveria estar protegido (2º ponto da
+    revisão do Revisor Python)."""
+    repository = InMemoryAppointmentRepository()
+    ownership = _InMemoryAppointmentOwnership(raise_on_record=True)
+    registry = _registry(repository=repository, appointment_ownership=ownership)
+
+    result = registry.call("book_appointment", _BOOK_ARGS, context=_CONTEXT)
+
+    assert result.ok is False
+    assert result.error == "internal_error"
+    stored = repository.get("appointment-1")
+    assert stored is not None
+    assert stored.status.value == "cancelled"
+    assert ownership.session_id_for("appointment-1") is None
 
 
 def test_book_appointment_asks_for_a_name_when_the_session_has_none_yet() -> None:

@@ -5,6 +5,7 @@ nem por um bug interno de um caso de uso.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -21,6 +22,19 @@ from barber_demo.infrastructure.scheduling import (
     InMemoryAppointmentRepository,
     InMemoryServiceCatalog,
 )
+
+
+@dataclass(slots=True)
+class _InMemoryAppointmentOwnership:
+    """Fake de `AppointmentOwnership` (`application/ports.py`), em memória."""
+
+    owners: dict[str, str] = field(default_factory=dict)
+
+    def record(self, appointment_id: str, session_id: str) -> None:
+        self.owners.setdefault(appointment_id, session_id)
+
+    def session_id_for(self, appointment_id: str) -> str | None:
+        return self.owners.get(appointment_id)
 
 _NOW = datetime(2026, 6, 18, 13, 0, tzinfo=UTC)
 _CONTEXT = ToolContext(session_id="session-1", customer_name="Alex Demo")
@@ -59,6 +73,7 @@ def _registry(get_free_slots: GetFreeSlots | None = None) -> ToolRegistry:
         handoff_to_human=HandOffToHuman(
             repository=InMemoryHandoffRepository(), publisher=_NullPublisher(), clock=clock
         ),
+        appointment_ownership=_InMemoryAppointmentOwnership(),
     )
 
 
