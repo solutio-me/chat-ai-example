@@ -1,0 +1,106 @@
+"""Liga o harness de evals (E0) ao agente real (G4/G4b) — ticket E1: `AgentFacade`
+sobre `AgentService` de verdade e um `ScenarioReseeder` que recria, no Postgres, o
+estado que cada caso precisa a partir do `seed` de `cases.yaml`.
+
+`PostgresScenarioReseeder.reseed` é destrutivo por design (TRUNCATE), como
+`make reset-demo` — a diferença é que ele roda a cada caso, não só uma vez. Por isso
+`make evals` nunca deve apontar para o Postgres compartilhado do projeto entre
+agentes: use um banco isolado e descartável para rodar os evals (o mesmo cuidado do
+ticket G4b, #31).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, cast
+
+from barber_demo.application.events import ErrorEvent, TokenEvent
+from barber_demo.domain.appointment import Appointment
+from barber_demo.domain.scheduling.catalog import BARBER_HOUSE_SERVICES
+from barber_demo.domain.slot import Slot
+from barber_demo.interfaces.composition import Composition
+from evals.dsl import AgentFacade, AgentTurn, EvalCase, ToolCallRecord
+
+_DURATION_BY_SERVICE_ID = {service.id: service.duration for service in BARBER_HOUSE_SERVICES}
+
+
+class CompositionAgentFacade:
+    """`AgentFacade` (evals/dsl.py) real: cada `send()` é um turno de
+    `AgentService.respond` (G1) — a mesma chamada que `interfaces/cli/flow.py` usa para
+    `make flow`, então a trajetória de ferramentas observada aqui é a mesma que
+    qualquer outro consumidor do agente real veria, nunca um comportamento só dos
+    evals."""
+
+    def __init__(self, composition: Composition) -> None:
+        self._composition = composition
+
+    def send(self, session_id: str, message: str) -> AgentTurn:
+        # Mesmo passo EXPLÍCITO e determinístico de `interfaces/cli/flow.py`
+        # (`run_flow`), antes de qualquer chamada ao agente: sem isto,
+        # `handoff_to_human` sempre falhava com `missing_execution_context` nos
+        # evals (ticket E1, #27) — não um bug do prompt nem do modelo, uma peça da
+        # composição que faltava ligar aqui.
+        self._composition.tool_executor.identity_store.remember(session_id, message)
+
+        text_parts: list[str] = []
+        calls_before = len(self._composition.tool_executor.calls)
+        for event in self._composition.agent_service.respond(session_id, message):
+            if isinstance(event, TokenEvent):
+                text_parts.append(event.text)
+            elif isinstance(event, ErrorEvent):
+                # Vira falha do CASO (run_case já converte toda exceção do facade em
+                # CaseOutcome(passed=False, ...)), nunca uma exceção que pararia o
+                # resto da rodada — ver docstring de `evals.runner.run_case`.
+                raise RuntimeError(f"{event.code}: {event.message}")
+
+        calls = tuple(
+            ToolCallRecord(name=call.name, arguments=dict(call.arguments))
+            for call in self._composition.tool_executor.calls[calls_before:]
+        )
+        return AgentTurn(text="".join(text_parts), tool_calls=calls)
+
+
+class PostgresScenarioReseeder:
+    """`ScenarioReseeder` (evals/dsl.py) real: antes de CADA caso, apaga agendamentos,
+    handoffs e posse de agendamentos (ticket G4b, #31) do banco e recria só os
+    agendamentos de `case.seed["appointments"]` — para cada caso partir sempre do
+    mesmo estado inicial, nunca do resíduo do caso anterior."""
+
+    def __init__(self, composition: Composition) -> None:
+        self._composition = composition
+
+    def reseed(self, case: EvalCase) -> None:
+        with self._composition.pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("TRUNCATE appointments, handoffs, appointment_sessions")
+
+        appointments = cast("list[Any]", case.seed.get("appointments", []))
+        for raw in appointments:
+            self._composition.appointment_repo.add(_appointment_from_seed(raw))
+
+
+def _appointment_from_seed(raw: Any) -> Appointment:
+    service_id = raw["service_id"]
+    try:
+        duration = _DURATION_BY_SERVICE_ID[service_id]
+    except KeyError:
+        raise ValueError(
+            f"cases.yaml semeia um service_id desconhecido: {service_id!r} "
+            f"(catálogo real: {sorted(_DURATION_BY_SERVICE_ID)})"
+        ) from None
+    start_at = datetime.fromisoformat(raw["start_at"])
+    return Appointment(
+        id=str(uuid.uuid4()),
+        customer_name=raw["customer_name"],
+        service_id=service_id,
+        slot=Slot(start_at=start_at, end_at=start_at + duration),
+    )
+
+
+def build_live_facade_and_reseeder(
+    composition: Composition,
+) -> tuple[AgentFacade, PostgresScenarioReseeder]:
+    """Ponto único de montagem para `evals/__main__.py` — devolve o par que
+    `evals.runner.run_and_report` precisa para rodar os 10 casos contra o agente
+    real."""
+    return CompositionAgentFacade(composition), PostgresScenarioReseeder(composition)

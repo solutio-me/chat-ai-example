@@ -89,7 +89,11 @@ _CANCEL_APPOINTMENT_SCHEMA = ToolSchema(
         "hours before the appointment; with less than 2 hours' notice this tool refuses "
         "(status 'needs_staff') and you must call handoff_to_human instead — never "
         "cancel, or promise a cancellation, outside that rule yourself. Only ever "
-        "cancels the current customer's own appointment, never someone else's."
+        "cancels the current customer's own appointment, never someone else's. If you "
+        "do not already have this id from earlier in the conversation, do not call "
+        "this tool and do not ask the customer for it — call handoff_to_human "
+        "(reason: cancellation_out_of_policy) instead; most cancellation requests "
+        "arrive with no id yet, so that is the common case, not an exception."
     ),
     parameters={
         "type": "object",
@@ -108,10 +112,13 @@ _HANDOFF_TO_HUMAN_SCHEMA = ToolSchema(
     name=HANDOFF_TO_HUMAN,
     description=(
         "Hand the conversation off to a staff member for anything you must not decide "
-        "yourself: refunds, complaints, or a cancellation outside the 2-hour policy. "
-        "Never promise a refund, discount or policy exception yourself — only a human "
-        "grants those. Write a specific summary so staff can act without re-reading the "
-        "whole chat."
+        "yourself: refunds, complaints, or a cancellation outside the 2-hour policy — "
+        "including every cancellation request where you do not already have a "
+        "confirmation id, since you cannot check the 2-hour window without one. Call "
+        "this tool directly in that case; do not ask the customer for the id first, "
+        "and do not reply in plain text instead of calling it. Never promise a "
+        "refund, discount or policy exception yourself — only a human grants those. "
+        "Write a specific summary so staff can act without re-reading the whole chat."
     ),
     parameters={
         "type": "object",
