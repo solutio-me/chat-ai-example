@@ -142,6 +142,14 @@ def _print_final_state(composition: Composition) -> None:
         )
 
 
+def _has_turn_errors(outcomes: list[TurnOutcome]) -> bool:
+    """Se algum turno terminou em `ErrorEvent` (ticket G4b, #31): antes, `main()`
+    ignorava isso e sempre saía com `exit 0`, mesmo quando, por exemplo, a chave da
+    Anthropic era inválida e todo turno terminava em `upstream_error` — um `make flow`
+    que "passa" sem rodar nada."""
+    return any(outcome.error is not None for outcome in outcomes)
+
+
 def main() -> None:
     configure_logging()
     try:
@@ -158,9 +166,17 @@ def main() -> None:
         raise SystemExit(1) from None
 
     try:
-        run_flow(composition)
+        outcomes = run_flow(composition)
     finally:
         composition.close()
+
+    if _has_turn_errors(outcomes):
+        print(
+            "Um ou mais turnos terminaram em erro (ver ERROR acima); verifique a "
+            "configuração do modelo e tente novamente.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

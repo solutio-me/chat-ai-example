@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 from barber_demo.application.agent.conversation import InMemoryConversationStore
 from barber_demo.application.agent.service import AgentService
@@ -53,7 +53,18 @@ class CompositionError(Exception):
     sempre o suficiente para o usuário corrigir sozinho (qual variável, o que fazer) —
     nunca o texto de uma exceção de infraestrutura (`psycopg.OperationalError`,
     `anthropic.AuthenticationError`) nem um stack trace: critério de aceite do G4
-    "sem chave: mensagem clara, sem stack trace"."""
+    "sem chave: mensagem clara, sem stack trace". Nunca cita um caminho de arquivo
+    (ticket G4b, #31: o QA do G4 achou a mensagem antiga citando `backend/.env`,
+    desnecessário para o usuário corrigir e granular demais para expor numa
+    gravação)."""
+
+
+_DB_PROBE_TIMEOUT_SECONDS = 5.0
+"""Quanto `build_composition` espera, no máximo, por uma conexão com o banco antes de
+desistir (ticket G4b, #31). Bem menor que o padrão do `psycopg_pool` (30s, pensado para
+uma aplicação de longa duração que pode esperar o banco subir) porque aqui quem espera
+é uma pessoa rodando `make flow` na frente da tela: fracassar em poucos segundos com uma
+mensagem clara vale mais que esperar o pool inteiro por meio minuto."""
 
 
 @dataclass(slots=True)
@@ -80,17 +91,36 @@ class Composition:
 def build_composition(settings: Settings | None = None) -> Composition:
     """Monta a composição real. Levanta `CompositionError` cedo (antes de qualquer
     chamada de rede) se `DATABASE_URL`, `ANTHROPIC_API_KEY` ou `ANTHROPIC_MODEL`
-    estiverem ausentes — nunca deixa a primeira falha acontecer dentro do loop do
-    agente, onde o erro ficaria menos claro."""
+    estiverem ausentes, e cedo também (em poucos segundos, nunca os ~30s do timeout
+    padrão do pool) se o Postgres estiver fora do ar — nunca deixa a primeira falha
+    acontecer dentro do loop do agente, onde o erro ficaria menos claro e mais lento
+    (ticket G4b, #31)."""
     resolved_settings = settings if settings is not None else Settings.from_env()
     _require_real_agent_config(resolved_settings)
 
     pool = build_pool(resolved_settings.database_url, min_size=1, max_size=5)  # type: ignore[arg-type]
     try:
+        _probe_database(pool)
         return _build_composition_with_pool(resolved_settings, pool)
     except Exception:
         pool.close()
         raise
+
+
+def _probe_database(pool: ConnectionPool) -> None:
+    """Sonda a conexão com o banco logo na montagem da composição (ticket G4b, #31).
+    Sem isso, um Postgres fora do ar só aparecia dentro do primeiro turno do agente,
+    quando algum repositório pedisse uma conexão ao pool — depois de até 30s (o
+    timeout padrão do `psycopg_pool`) e com o traceback cru de `PoolTimeout`, nunca
+    uma mensagem para a pessoa corrigir."""
+    try:
+        pool.wait(timeout=_DB_PROBE_TIMEOUT_SECONDS)
+    except PoolTimeout as exc:
+        raise CompositionError(
+            "Não foi possível conectar ao banco de dados em poucos segundos. "
+            "Verifique se o Postgres está no ar (make up) e se a URL de conexão "
+            "configurada está correta antes de rodar 'make flow'."
+        ) from exc
 
 
 def _build_composition_with_pool(settings: Settings, pool: ConnectionPool) -> Composition:
@@ -174,11 +204,10 @@ def _require_real_agent_config(settings: Settings) -> None:
     if missing:
         raise CompositionError(
             "Configuração ausente para o agente real: " + ", ".join(missing) + ". "
-            "Preencha essas variáveis em backend/.env (veja .env.example) antes de "
-            "rodar 'make flow'."
+            "Defina essas variáveis de ambiente antes de rodar 'make flow'."
         )
     if settings.agent_mode != "real":
         raise CompositionError(
-            f"AGENT_MODE={settings.agent_mode!r}: defina AGENT_MODE=real em .env "
-            "antes de rodar 'make flow'."
+            f"AGENT_MODE={settings.agent_mode!r}: defina a variável de ambiente "
+            "AGENT_MODE=real antes de rodar 'make flow'."
         )
