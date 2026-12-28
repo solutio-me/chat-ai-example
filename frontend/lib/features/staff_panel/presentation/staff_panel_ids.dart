@@ -9,6 +9,9 @@ abstract final class StaffPanelIds {
   /// The scrollable content of the panel.
   static const content = 'staff-panel-content';
 
+  /// Shown while the live connection is down and the panel reconnects.
+  static const feedReconnecting = 'staff-feed-reconnecting';
+
   /// The handoff queue, once it has at least one card.
   static const handoffList = 'handoff-list';
 

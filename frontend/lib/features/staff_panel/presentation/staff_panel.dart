@@ -6,6 +6,7 @@ import '../../../core/domain/appointment_card.dart';
 import '../../../core/domain/handoff_card.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../domain/staff_repository.dart';
 import 'fresh_items.dart';
 import 'staff_panel_ids.dart';
 import 'staff_panel_providers.dart';
@@ -49,6 +50,10 @@ class StaffPanel extends StatelessWidget {
                   0,
                 ),
                 sliver: SliverToBoxAdapter(child: _PanelHeader()),
+              ),
+              const SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                sliver: SliverToBoxAdapter(child: _FeedNotice()),
               ),
               SliverPadding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
@@ -115,6 +120,62 @@ class _PanelHeader extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Says, inline, that live updates are paused while the panel reconnects;
+/// the last lists stay on screen meanwhile. Takes no space otherwise.
+class _FeedNotice extends ConsumerWidget {
+  const _FeedNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(staffFeedStatusProvider).value;
+    if (status != StaffFeedStatus.reconnecting) {
+      return const SizedBox.shrink();
+    }
+    final textTheme = Theme.of(context).textTheme;
+    return Semantics(
+      key: const ValueKey(StaffPanelIds.feedReconnecting),
+      identifier: StaffPanelIds.feedReconnecting,
+      container: true,
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.md),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppPalette.badgeBackground,
+            borderRadius: BorderRadius.circular(AppSpacing.radius),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                const ExcludeSemantics(
+                  child: Icon(
+                    Icons.sync_problem_outlined,
+                    size: 18,
+                    color: AppPalette.badgeText,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Live updates paused. Reconnecting…',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: AppPalette.badgeText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

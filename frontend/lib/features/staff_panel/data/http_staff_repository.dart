@@ -12,18 +12,7 @@ import '../../../core/network/backoff.dart';
 import '../../../core/network/sse_event.dart';
 import '../domain/staff_repository.dart';
 
-/// State of the live connection of the staff panel.
-enum StaffFeedStatus {
-  /// First connection in progress: nothing loaded yet.
-  connecting,
-
-  /// Lists loaded and `/events` open: changes show up as they happen.
-  live,
-
-  /// The connection dropped; the last lists stay on screen while the
-  /// repository reconnects (with backoff) and reloads them.
-  reconnecting,
-}
+export '../domain/staff_repository.dart' show StaffFeedStatus;
 
 /// [StaffRepository] over `GET /handoffs`, `GET /appointments` and the
 /// `GET /events` stream, `docs/api-contract.md` §6 to §8.
@@ -65,6 +54,7 @@ final class HttpStaffRepository implements StaffRepository {
 
   /// Emits the current connection state and every change. Listening also
   /// keeps the connection open.
+  @override
   Stream<StaffFeedStatus> watchStatus() => _watch(_status);
 
   /// Closes the connection and ends every watcher stream. The repository
