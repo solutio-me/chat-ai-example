@@ -170,7 +170,8 @@ void main() {
         find.text('Booked: Haircut, Fri, Jun 19 · 3:00 PM'),
         findsOneWidget,
       );
-      expect(find.text('Handoff ho_0001'), findsOneWidget);
+      // Technical ids stay out of the recording.
+      expect(find.textContaining('ho_0001'), findsNothing);
       // Data already there when the panel opens is not "new".
       expect(find.text(NewPill.text), findsNothing);
     });
@@ -186,7 +187,8 @@ void main() {
       expect(find.text('Haircut · 30 min'), findsOneWidget);
       expect(find.text('Fri, Jun 19 · 3:00 PM'), findsOneWidget);
       expect(find.text(r'$25'), findsOneWidget);
-      expect(find.text('apt_0001'), findsOneWidget);
+      // Technical ids stay out of the recording.
+      expect(find.textContaining('apt_0001'), findsNothing);
       expect(find.text('FRI'), findsOneWidget);
     });
 

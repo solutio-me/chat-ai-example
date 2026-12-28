@@ -37,8 +37,8 @@ class AppointmentConfirmationCard extends ConsumerWidget {
         identifier: id,
         container: true,
         label:
-            'Booking confirmed: ${card.service}, $when, $price. '
-            'Reference ${card.confirmationId}.',
+            'Booking confirmed for ${card.customerName}: '
+            '${card.service}, $when, $price.',
         excludeSemantics: true,
         child: ConstrainedBox(
           key: ValueKey(id),
@@ -95,7 +95,7 @@ class AppointmentConfirmationCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       Text(
-                        '${card.customerName} · Ref. ${card.confirmationId}',
+                        card.customerName,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

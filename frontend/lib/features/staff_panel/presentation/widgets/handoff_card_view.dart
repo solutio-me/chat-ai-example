@@ -58,7 +58,7 @@ class HandoffCardView extends StatelessWidget {
 
   String get _semanticLabel => [
     if (fresh) 'New handoff.',
-    'Handoff ${handoff.handoffId} for $assignee.',
+    'Handoff for $assignee.',
     'Reason: ${reasonLabel(handoff.reason)}.',
     'Customer: $_customer.',
     'Received at $_received.',
@@ -170,10 +170,6 @@ class HandoffCardView extends StatelessWidget {
                       _ContextLine(
                         icon: Icons.event_outlined,
                         text: _bookingLine,
-                      ),
-                      _ContextLine(
-                        icon: Icons.tag,
-                        text: 'Handoff ${handoff.handoffId}',
                       ),
                     ],
                   ),
