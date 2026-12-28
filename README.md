@@ -2,7 +2,14 @@
 
 Demo de agente de atendimento por chat (dados fictícios): responde por RAG, agenda de verdade num sistema de teste, transfere para humano com resumo e roda evals antes de cada versão.
 
-> Demo with fictional data. Não é o agente de nenhum cliente.
+> **Demo with fictional data.** Não é o agente de nenhum cliente e não é WhatsApp.
+
+## O que a demo é (e o que não é)
+
+- É um **simulador de chat** (Flutter Web) com um painel da equipe ao lado, para um vídeo de 1 a 2 minutos. O cenário é uma barbearia inventada, a "Barber House".
+- **Não é** o agente de nenhum cliente: nenhum código, prompt, dado ou nome de cliente real entra aqui.
+- **Não é** WhatsApp: o canal é só o simulador. Não há integração com WhatsApp, nuvem, AgentCore, LangSmith nem Langfuse. Tudo roda na sua máquina.
+- Os evals mostram **passou / não passou**, sem contar casos.
 
 ## Estrutura
 
@@ -12,14 +19,83 @@ Demo de agente de atendimento por chat (dados fictícios): responde por RAG, age
 | `frontend/` | Simulador de chat e painel da equipe (Flutter Web) |
 | `infra/` | Docker Compose, Postgres + pgvector |
 | `mk/` | Includes do Makefile, um por área |
+| `scripts/` | Scripts de apoio (`doctor.sh`, o check de pré-voo) |
 | `contracts/` | Contrato da API |
 | `docs/` | Especificação e planos |
 
-## Começando
+## Pré-requisitos
 
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (instala o Python 3.12/3.13 sozinho)
+- Docker (Docker Desktop ou OrbStack), em execução
+- [Flutter](https://docs.flutter.dev/get-started/install) com suporte a web
+- Rede na primeira vez, só para baixar as dependências e o modelo de embeddings (depois tudo roda offline)
+- Para o agente real: uma `ANTHROPIC_API_KEY` com saldo
+
+## Como subir
+
+```bash
+git clone <este repositório> && cd chat-ia-example
+make setup
 ```
-make help
+
+`make setup` cria o `.env` a partir do `.env.example` (se não existir), instala as dependências do backend e do frontend e baixa o modelo de embeddings. **Abra o `.env` e preencha `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL`.** O `.env` é ignorado pelo git; nunca versione uma chave.
+
+Depois:
+
+```bash
+make up migrate seed ingest web-build doctor demo
 ```
+
+| Alvo | O que faz |
+|---|---|
+| `make up` | Sobe o Postgres + pgvector (Docker) e espera ficar saudável |
+| `make migrate` / `make seed` | Cria as tabelas e semeia dados fictícios (idempotente) |
+| `make ingest` | Ingere a base de conhecimento fictícia (`backend/kb/`) no pgvector (idempotente) |
+| `make web-build` | Build de release do Flutter Web em `frontend/build/web` (sem CDN em runtime) |
+| `make doctor` | Check de pré-voo: `OK` ou `FAIL` com a causa e o comando de correção |
+| `make demo` | Sobe a API e o frontend na **mesma origem**: <http://127.0.0.1:8000> |
+| `make demo-scripted` | Igual a `make demo`, com o fluxo roteirizado (`AGENT_MODE=scripted`), sem chamar o modelo |
+| `make flow` | Roda o fluxo de 5 mensagens da seção 3 contra o agente real, sem UI (exige `AGENT_MODE=real`, chave com saldo e o banco semeado + ingerido) |
+| `make evals` | Roda os 10 casos contra o agente real e mostra passou / não passou, sem contagem. Exige chave com saldo e `EVAL_DATABASE_URL` (banco isolado) |
+| `make reset-demo` | **Apaga o volume do Postgres** (compartilhado por todos os checkouts e worktrees deste repositório), recria, migra e semeia. Rode `make ingest` depois |
+| `make down` | Derruba o Postgres (mantém os dados) |
+| `make help` | Lista todos os alvos; os que dependem de algo ainda não presente aparecem como "não disponível" |
+
+> **Estado:** a API serve hoje o painel (`/appointments`, `/handoffs`, `/events`, `/health`) e o build web na mesma origem. O `/chat` (H2), o agente real (G4) e a integração Flutter + API (F5) são tickets à parte; `make doctor` e `make demo` já cobrem o caminho da gravação.
+
+Porta em uso? `make demo DEMO_PORT=8001`.
+
+## Como gravar
+
+1. `make doctor` até aparecer `OK`. Ele confere Docker, banco, base de conhecimento, modelo de embeddings, chave presente, relógio fixo (`NOW`), build web, portas, varredura de segredos nos arquivos versionados e que nada na tela cite a versão do modelo. **Ele nunca imprime o valor de uma chave.**
+2. `make reset-demo && make ingest` para começar do estado limpo, depois `make demo`.
+3. Ensaie o fluxo de 5 a 6 mensagens (seção 3 da spec) **3 vezes seguidas** e confira que o resultado é o mesmo.
+4. Cena dos evals, no terminal: `make evals`.
+5. Antes de apertar gravar: nenhuma chave, token ou ID de conta visível na tela, e notificações do celular desligadas.
+6. No vídeo, diga **"demo with fictional data"**.
+
+## Variáveis do `.env` que importam
+
+| Variável | Para quê |
+|---|---|
+| `AGENT_MODE` | `scripted` (fluxo roteirizado, sem modelo) ou `real` (agente com Claude). A gravação usa `real` |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Obrigatórias com `AGENT_MODE=real`. Só no `.env`; o `make doctor` confere a presença sem exibir o valor, e a versão do modelo nunca aparece na tela |
+| `NOW` | Relógio fixo, **ISO 8601 com fuso** (ex.: `2026-01-15T10:00:00-03:00`); o backend recusa `NOW` sem fuso. Faz "amanhã à tarde" e a regra das 2 horas darem o mesmo resultado em qualquer dia |
+| `DATABASE_URL` | Banco do demo |
+| `EVAL_DATABASE_URL` | Banco **isolado e descartável** dos evals ao vivo (`make evals`). **Nunca** igual a `DATABASE_URL`: os evals truncam o banco. O doctor avisa se faltar e falha se for o mesmo banco |
+
+**Determinismo:** o modelo é chamado sem `temperature` e sem `effort` (o modelo configurado rejeita `effort`). A estabilidade do fluxo vem do prompt, do relógio fixo, do seed idempotente e de evals que afirmam **comportamento** (ferramenta e argumentos, recusa, resposta ancorada), não texto exato.
+
+## Desenvolvimento
+
+```bash
+make lint typecheck test   # backend: ruff + import-linter, mypy --strict, pytest
+make web-analyze web-test  # frontend: dart format + flutter analyze, testes
+make evals                 # evals
+make ask-kb Q="how much is a haircut?"   # retrieval sem LLM: trechos, scores, decisão
+```
+
+Mais detalhes em `backend/README.md`, `frontend/README.md` e `docs/arquitetura-demo.md`.
 
 ## Convenções
 
