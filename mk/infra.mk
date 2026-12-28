@@ -30,6 +30,7 @@ check-port: check-env
 up: check-port ## Sobe o Postgres + pgvector e espera ficar saudável
 	@$(COMPOSE) up -d db
 	@$(MAKE) --no-print-directory db-wait
+	@$(MAKE) --no-print-directory db-ensure
 
 db-wait: check-env ## Espera o banco ficar saudável (falha após DB_WAIT_SECS)
 	@cid=$$($(COMPOSE) ps -q db); \
@@ -47,11 +48,10 @@ db-wait: check-env ## Espera o banco ficar saudável (falha após DB_WAIT_SECS)
 down: check-env ## Derruba o Postgres (mantém os dados)
 	@$(COMPOSE) down --remove-orphans
 
-reset-db: check-port ## APAGA os dados e recria o banco vazio
-	@echo "Apagando volume do banco e recriando do zero..."
-	@$(COMPOSE) down --volumes --remove-orphans
-	@$(COMPOSE) up -d db
-	@$(MAKE) --no-print-directory db-wait
+# D3 (#32): NÃO apaga o volume. Apaga só o banco DESTE checkout (ver `make db-info`),
+# depois de mostrar qual é e pedir para digitar o nome (FORCE=1 para uso não interativo).
+reset-db: up ## APAGA o banco deste checkout (pede confirmação; FORCE=1 pula) e recria vazio
+	@DB_NAME='$(DB_NAME)' DB_PER_WORKTREE='$(DB_PER_WORKTREE)' ENV_FILE=$(ENV_FILE) COMPOSE_FILE=$(COMPOSE_FILE) FORCE='$(FORCE)' bash scripts/db.sh reset
 
 psql: check-env ## Abre o psql no banco do demo
-	@$(COMPOSE) exec db sh -c 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+	@$(COMPOSE) exec db sh -c 'exec psql -U "$$POSTGRES_USER" -d "$(DB_NAME_EFFECTIVE)"'

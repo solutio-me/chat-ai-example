@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Há código: backend Python (Clean Architecture), frontend Flutter Web, Postgres + pgvector em Docker e evals. A especificação em `docs/Demo-agente-whatsapp-spec-2026-12.md` continua sendo a fonte da verdade do que construir; `docs/arquitetura-demo.md` e `docs/api-contract.md` (congelado) detalham o desenho. `graphify-out/` é o grafo do material do MBA, não do código.
 
-O agente real e sua composição (G4) existem e rodam pelo CLI `make flow`. Ainda **não** existem (tickets à parte): `/chat` com SSE (H2), e a integração Flutter + API (F5). `interfaces/http/main.py` (o que o `make demo` sobe) ainda compõe a API do painel com repositórios em memória.
+O agente real e sua composição (G4) existem e rodam pelo CLI `make flow`. O `/chat` em SSE (H2) existe. Ainda **não** existe (ticket à parte) a integração Flutter + API (F5). `interfaces/http/main.py` (o que o `make demo` sobe) ainda compõe a API do painel com repositórios em memória.
 
-**Cuidado:** `make reset-demo` / `reset-db` apagam o volume do Postgres, que é **compartilhado por todos os checkouts e worktrees** (mesmo nome de projeto do compose). Não rode com outro agente ou ensaio em andamento (o ticket D3 #32 vai endurecer isso).
+**Banco por worktree (D3):** o Postgres do compose é um só, mas cada worktree usa o seu próprio banco (`<padrão>_<diretório>`); o checkout principal usa o padrão `barber_house`, o da gravação. `make reset-demo` / `reset-db` mostram qual banco será apagado, pedem para digitar o nome (`FORCE=1` em uso não interativo) e **nunca removem o volume** nem tocam em outro banco. O make exporta `DATABASE_URL`, `EVAL_DATABASE_URL` (`_eval`) e `TEST_DATABASE_URL` (`_test`) já com o banco do checkout; `make db-info` e `make doctor` mostram qual é. Nunca rode reset, evals ou testes de integração contra o banco padrão da gravação num worktree (`DB_PER_WORKTREE=0` desliga a proteção).
 
 ## Comandos
 
@@ -18,9 +18,9 @@ Tudo pelo `make` na raiz (`make help` lista os alvos; os que dependem de algo au
 |---|---|
 | Preparar a máquina (`.env`, deps backend e Flutter, modelo de embeddings) | `make setup` |
 | Subir o banco, migrar, semear, ingerir a KB | `make up migrate seed ingest` |
-| Zerar o banco (apaga dados) | `make reset-demo` (depois `make ingest`) |
+| Zerar o banco **deste checkout** (pede confirmação; `FORCE=1`) | `make reset-demo` (depois `make ingest`); `make db-info` mostra qual |
 | Build do frontend (offline, `BACKEND=http`; `DEMO_BACKEND=scripted` para o fake) | `make web-build` |
-| Rodar a demo (API + build web, mesma origem, `DEMO_PORT`, padrão 8000) | `make demo` / `make demo-scripted` |
+| Rodar a demo (API + build web, mesma origem, `DEMO_PORT`, padrão 8000) | `make demo` (API + web) / `make demo-scripted` (só API roteirizada, sem modelo nem Postgres) |
 | Check de pré-voo da gravação (`OK`/`FAIL`, nunca imprime segredo) | `make doctor` |
 | Lint, tipos, testes do backend | `make lint`, `make typecheck`, `make test` (`make backend-test-slow` inclui o teste real de embeddings) |
 | Lint e testes do frontend | `make web-analyze`, `make web-test` |

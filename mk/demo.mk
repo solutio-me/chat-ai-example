@@ -12,7 +12,7 @@ DEMO_BACKEND ?= http
 
 export DEMO_PORT ENV_FILE
 
-.PHONY: setup check-tools demo demo-scripted doctor
+.PHONY: setup check-tools demo doctor
 
 web-build: WEB_DEFINES := --dart-define=BACKEND=$(DEMO_BACKEND) --dart-define=API_BASE_URL=$(API_BASE_URL)
 
@@ -41,9 +41,6 @@ demo: check-env ## Sobe API + frontend (build web) na mesma origem (porta DEMO_P
 	@echo "Demo em http://$(DEMO_HOST):$(DEMO_PORT)  (Ctrl+C para parar; demo with fictional data)"
 	cd backend && uv run --env-file ../$(ENV_FILE) uvicorn barber_demo.interfaces.http.main:app \
 		--host $(DEMO_HOST) --port $(DEMO_PORT)
-
-demo-scripted: ## Igual a `make demo`, mas com o fluxo roteirizado (AGENT_MODE=scripted), sem chamar o modelo
-	@$(MAKE) --no-print-directory demo AGENT_MODE=scripted
 
 doctor: ## Check de pré-voo da gravação: imprime OK ou FAIL com a causa (nunca imprime segredo)
 	@ENV_FILE=$(ENV_FILE) COMPOSE_FILE=$(COMPOSE_FILE) bash scripts/doctor.sh

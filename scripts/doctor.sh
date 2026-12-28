@@ -55,6 +55,11 @@ is_placeholder() {  # vazio ou valor de exemplo do .env.example
   return 1
 }
 
+DB_SH="bash $ROOT/scripts/db.sh"
+db_name="$(ENV_FILE="$ENV_FILE" $DB_SH name 2>/dev/null)"; db_name="${db_name:-barber_house}"
+db_kind="$(ENV_FILE="$ENV_FILE" $DB_SH kind 2>/dev/null)"
+db_checkout="$(ENV_FILE="$ENV_FILE" $DB_SH checkout 2>/dev/null)"
+
 compose() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 
 echo "Barber House Demo — check de pré-voo (nada abaixo imprime segredo)"
@@ -83,19 +88,31 @@ else fail "Docker de pé" "o daemon não responde" "abra o Docker Desktop/OrbSta
 DB_UP=0
 if [ "$DOCKER_UP" = 1 ] && [ "$HAVE_ENV" = 1 ]; then
   if [ -n "$(compose ps -q db 2>/dev/null)" ] \
-     && compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select 1"' \
+     && compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$1" -tAc "select 1"' _ "$db_name" \
           >/dev/null 2>&1; then
-    DB_UP=1; ok "banco acessível (Postgres + pgvector)"
+    DB_UP=1; ok "banco acessível (Postgres + pgvector)" "banco $db_name ($db_kind)"
   else
-    fail "banco acessível" "contêiner do banco parado ou sem responder" "make up"
+    fail "banco acessível" "contêiner parado ou o banco '$db_name' não existe" "make up (cria o banco deste checkout)"
   fi
 else
   fail "banco acessível" "depende de Docker e de $ENV_FILE (acima)" "make up"
 fi
 
+# 4b. Qual banco este checkout usa (D3): worktree nunca deve apontar para o padrão compartilhado
+url_db="$(printf '%s' "$(env_value DATABASE_URL)" | sed -n 's#^[A-Za-z+]*://[^/]*/\([^?]*\).*#\1#p')"
+if [ "$db_checkout" = worktree ] && [ "$db_kind" != worktree ]; then
+  warn "banco deste worktree = '$db_name' (o banco PADRÃO compartilhado)" \
+    "um reset aqui apagaria o banco da gravação. Remova DB_NAME/DB_PER_WORKTREE=0 para usar o banco do worktree."
+elif [ -n "$url_db" ] && [ "$url_db" != "$db_name" ]; then
+  warn "DATABASE_URL aponta para o banco '$url_db', não para '$db_name'" \
+    "use os alvos make (eles exportam a URL do banco deste checkout) ou corrija o DATABASE_URL."
+else
+  ok "banco em uso: $db_name" "$db_kind, checkout $db_checkout"
+fi
+
 if [ "$DB_UP" = 1 ]; then
   chunks="$(compose exec -T db sh -c \
-    'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from kb_chunks"' 2>/dev/null \
+    'psql -U "$POSTGRES_USER" -d "$1" -tAc "select count(*) from kb_chunks"' _ "$db_name" 2>/dev/null \
     | tr -d '[:space:]')"
   case "$chunks" in
     ''|*[!0-9]*) fail "KB ingerida" "tabela kb_chunks ausente (migrations não aplicadas)" \

@@ -13,7 +13,7 @@ EXPECTED_TARGETS := \
 	migrate|mk/backend.mk|B3 seed|mk/backend.mk|B3 reset-demo|mk/backend.mk|B3 \
 	ingest|mk/backend.mk|R3 models|mk/backend.mk|R2 flow|mk/backend.mk|G4 \
 	web-build|mk/frontend.mk|F0 evals|mk/backend.mk|E1 \
-	setup|mk/demo.mk|D2 demo|mk/demo.mk|D2 demo-scripted|mk/demo.mk|D2 doctor|mk/demo.mk|D2
+	setup|mk/demo.mk|D2 demo|mk/demo.mk|D2 demo-scripted|mk/backend.mk|H2 doctor|mk/demo.mk|D2
 
 _tgt  = $(word 1,$(subst |, ,$(1)))
 _file = $(word 2,$(subst |, ,$(1)))

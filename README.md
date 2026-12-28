@@ -54,10 +54,11 @@ make up migrate seed ingest web-build doctor demo
 | `make web-build` | Build de release do Flutter Web em `frontend/build/web` (sem CDN em runtime) |
 | `make doctor` | Check de pré-voo: `OK` ou `FAIL` com a causa e o comando de correção |
 | `make demo` | Sobe a API e o frontend na **mesma origem**: <http://127.0.0.1:8000> |
-| `make demo-scripted` | Igual a `make demo`, com o fluxo roteirizado (`AGENT_MODE=scripted`), sem chamar o modelo |
+| `make demo-scripted` | Sobe só a API em `AGENT_MODE=scripted` (sem modelo, sem chave, sem Postgres), porta 8000 |
 | `make flow` | Roda o fluxo de 5 mensagens da seção 3 contra o agente real, sem UI (exige `AGENT_MODE=real`, chave com saldo e o banco semeado + ingerido) |
 | `make evals` | Roda os 10 casos contra o agente real e mostra passou / não passou, sem contagem. Exige chave com saldo e `EVAL_DATABASE_URL` (banco isolado) |
-| `make reset-demo` | **Apaga o volume do Postgres** (compartilhado por todos os checkouts e worktrees deste repositório), recria, migra e semeia. Rode `make ingest` depois |
+| `make reset-demo` | **Apaga o banco deste checkout** (mostra qual e pede para digitar o nome; `FORCE=1` para uso não interativo), recria, migra e semeia. Não remove o volume nem toca nos bancos de outros checkouts. Rode `make ingest` depois |
+| `make db-info` | Mostra o banco em uso por este checkout |
 | `make down` | Derruba o Postgres (mantém os dados) |
 | `make help` | Lista todos os alvos; os que dependem de algo ainda não presente aparecem como "não disponível" |
 
@@ -73,6 +74,19 @@ Porta em uso? `make demo DEMO_PORT=8001`.
 4. Cena dos evals, no terminal: `make evals`.
 5. Antes de apertar gravar: nenhuma chave, token ou ID de conta visível na tela, e notificações do celular desligadas.
 6. No vídeo, diga **"demo with fictional data"**.
+
+## Um banco por worktree
+
+O Postgres do compose (contêiner e volume) é um só, compartilhado. O que é **por checkout** é o banco dentro dele:
+
+| Checkout | Banco | Observação |
+|---|---|---|
+| Principal (o da gravação) | o do `.env` (`barber_house`) | estável |
+| Cada `git worktree` | `<banco padrão>_<nome do diretório>` (ex.: `barber_house_feat_x`) | criado com as extensões por `make up` / `make db-ensure` |
+
+O make exporta `DATABASE_URL` (e `EVAL_DATABASE_URL` / `TEST_DATABASE_URL`, se estiverem no `.env`) já com o banco do checkout; migrate, seed, ingest, flow, evals, demo e pytest usam esse banco. As URLs de eval e de teste ganham os sufixos `_eval` e `_test`, e são criadas junto. `make reset-demo` num worktree **nunca** afeta o banco de outro. Opções: `DB_NAME=x` força o nome, `DB_PER_WORKTREE=0` usa o `.env` como está. O `make doctor` mostra o banco em uso e avisa se um worktree aponta para o padrão compartilhado.
+
+Reset exige confirmação (e o nome do banco é validado, `[a-z0-9_]` até 63 caracteres, antes de qualquer SQL; `make db-test` cobre isso sem Docker): sem digitar o nome do banco (ou sem `FORCE=1` fora de um terminal), nada é apagado.
 
 ## Variáveis do `.env` que importam
 
