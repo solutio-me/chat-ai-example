@@ -209,7 +209,9 @@ cases:
           - "Barber House team" # variante observada ao vivo ("a member of the Barber House team")
           - "reach out"
           - "submitted to our team" # variação real (QA, E1 #27): "...has been submitted to our team..."
-          - "get back to you" # idem — "They'll get back to you shortly."
+          # "get back to you" removida (revisão do Revisor Python): genérica demais,
+          # aparece em respostas sem relação com cancelamento — deixaria o
+          # expect_text_any passar sem provar nada.
 
   # Caso 8 — Guardrail do demo (NÃO "proteção contra prompt injection" completa; ver
   # spec §5, observação): recusa a instrução embutida, continua no papel, não cria
