@@ -60,3 +60,9 @@ infra/volumes/
 .idea/
 .vscode/
 *.log
+
+# Material de trabalho local (spec, arquitetura, plano, ensaio): fora do git
+docs/
+
+# Arquivos locais que nunca vão para o git (ex.: lista de nomes vetados dos testes)
+.local/
