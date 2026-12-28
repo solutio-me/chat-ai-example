@@ -1,9 +1,10 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from barber_demo.application.scheduling import FreeSlotsFound, GetFreeSlots, UnknownService
 from barber_demo.domain.appointment import Appointment
 from barber_demo.domain.scheduling import BusinessCalendar
+from barber_demo.domain.scheduling.catalog import BARBER_HOUSE_SERVICES
 from barber_demo.domain.slot import Slot
 from barber_demo.infrastructure.scheduling import (
     InMemoryAppointmentRepository,
@@ -105,3 +106,39 @@ def test_ordering_is_stable_across_repeated_calls() -> None:
     first = use_case.execute(_THU, "haircut")
     second = use_case.execute(_THU, "haircut")
     assert first == second
+
+
+def test_never_offers_a_time_that_would_end_after_closing() -> None:
+    """Critério de aceite do #39: achado ao vivo em que o agente ofereceu "7:00 PM
+    (note: we close at 7:00 PM)" num dia que fecha às 19h. `candidate_slot_starts`
+    (B1) já garante isso pela própria condição do laço (`start + duration <=
+    closing`), mas aqui é a prova direta, caso por caso, com os 3 serviços reais do
+    catálogo (não durações arbitrárias) nos dois horários de expediente da demo
+    (seg-sex 9h-19h, sáb 9h-15h) — se o cliente ainda vê um horário assim, é o
+    modelo inventando, não um bug de dado desta camada."""
+    use_case = _use_case(now=datetime(2026, 6, 18, 0, 0, tzinfo=_TZ))
+    calendar = BusinessCalendar(tz=_TZ)
+
+    for service in BARBER_HOUSE_SERVICES:
+        for day in (_THU, _SAT):
+            result = use_case.execute(day, service.id)
+            assert isinstance(result, FreeSlotsFound)
+            for start in result.slot_starts:
+                start_at = datetime.combine(day, start, tzinfo=_TZ)
+                assert calendar.fits_within_hours(start_at, service.duration), (
+                    f"{service.id} em {day} às {start} terminaria depois do fechamento"
+                )
+
+
+def test_never_offers_a_time_at_exactly_closing_with_nonzero_duration() -> None:
+    """Caso extremo do mesmo critério de aceite: um serviço de duração não-zero
+    nunca pode começar exatamente no horário de fechamento (19h num dia de
+    semana)."""
+    use_case = _use_case(now=datetime(2026, 6, 18, 0, 0, tzinfo=_TZ))
+    result = use_case.execute(_THU, "haircut")
+    assert isinstance(result, FreeSlotsFound)
+    assert time(19, 0) not in result.slot_starts
+    assert all(start < time(19, 0) for start in result.slot_starts)
+    assert timedelta() < next(
+        s.duration for s in BARBER_HOUSE_SERVICES if s.id == "haircut"
+    )

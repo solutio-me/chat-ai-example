@@ -165,6 +165,111 @@ def test_empty_final_text_retry_is_capped() -> None:
     assert len(llm.calls) == 4
 
 
+def test_refund_without_any_tool_call_triggers_the_safety_net_handoff() -> None:
+    """Ticket #39: achado ao vivo (3ª de 3 execuções reais) — o modelo respondeu só
+    em texto, educado, para um pedido de reembolso, sem chamar `handoff_to_human`
+    nenhuma vez. A rede de segurança de `_ensure_refund_handoff` chama a ferramenta
+    por conta própria quando o turno inteiro não tentou NENHUMA ferramenta."""
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(
+                text=(
+                    "I'm sorry to hear that. I can't approve refunds myself, but "
+                    "I'll connect you with a staff member."
+                )
+            )
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={
+            "handoff_to_human": ToolResult(
+                ok=True, data={"handoff_id": "ho_1", "reason": "refund"}
+            )
+        }
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Last time was bad. I want a refund."))
+
+    assert [type(event) for event in events] == [
+        TypingEvent,
+        ToolEvent,
+        ToolEvent,
+        HandoffEvent,
+        TokenEvent,
+        DoneEvent,
+    ]
+    tool_events = [event for event in events if isinstance(event, ToolEvent)]
+    assert [(e.name, e.status) for e in tool_events] == [
+        ("handoff_to_human", "running"),
+        ("handoff_to_human", "ok"),
+    ]
+    assert tool_executor.calls == [
+        (
+            "s1",
+            "handoff_to_human",
+            {
+                "reason": "refund",
+                "summary": "Customer asked for a refund: Last time was bad. I want a refund.",
+            },
+        )
+    ]
+    # A resposta do modelo (que já era razoável, só não transferiu) é preservada.
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert "staff member" in token.text
+
+
+def test_safety_net_does_not_duplicate_when_the_model_already_called_handoff() -> None:
+    """Quando o modelo chama `handoff_to_human` por conta própria (`iterations > 0`),
+    a rede de segurança nunca entra no meio — mesmo turno de
+    `test_successful_handoff_emits_handoff_event`, aqui só confirmando que não há um
+    segundo `ToolEvent`/`HandoffEvent`."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="handoff_to_human",
+        arguments={"reason": "complaint", "summary": "Customer wants a refund."},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="A team member will follow up about your refund."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={
+            "handoff_to_human": ToolResult(
+                ok=True, data={"handoff_id": "ho_1", "reason": "complaint"}
+            )
+        }
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    handoff_events = [event for event in events if isinstance(event, HandoffEvent)]
+    assert len(handoff_events) == 1
+    assert len(tool_executor.calls) == 1
+
+
+def test_safety_net_emits_no_handoff_event_when_customer_identity_is_missing() -> None:
+    """Se o `ToolContext` não tiver nome de cliente ainda, o executor real recusa
+    com `missing_execution_context` (`ok=False`) — a rede de segurança não derruba o
+    turno nem fabrica um cartão, só não emite `HandoffEvent` nenhum."""
+    llm = ScriptedLlmClient([LlmResponse(text="Could you tell me your name first?")])
+    tool_executor = RecordingToolExecutor()  # default: ok=False, "unknown_tool"
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    assert not any(isinstance(event, HandoffEvent) for event in events)
+    assert isinstance(events[-1], DoneEvent)
+    tool_events = [event for event in events if isinstance(event, ToolEvent)]
+    assert [(e.name, e.status) for e in tool_events] == [
+        ("handoff_to_human", "running"),
+        ("handoff_to_human", "error"),
+    ]
+
+
 def test_tool_iteration_limit_stops_with_error_and_no_done() -> None:
     tool_call = ToolCall(id="call-x", name="get_free_slots", arguments={})
     llm = ScriptedLlmClient([LlmResponse(text="", tool_calls=(tool_call,)) for _ in range(10)])

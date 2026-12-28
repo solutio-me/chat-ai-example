@@ -66,7 +66,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 
-from barber_demo.application.handoff import HandOffToHuman, handoff_card
+from barber_demo.application.handoff import HandOffToHuman, handoff_card, mentions_a_refund
 from barber_demo.application.llm import ToolResult, ToolSchema
 from barber_demo.application.ports import AppointmentOwnership
 from barber_demo.application.scheduling import (
@@ -111,6 +111,33 @@ _OWNERSHIP_NOT_AUTHORIZED = ToolResult(
 """Mesmo shape do `not_authorized` que a checagem por nome (abaixo) já devolve — um
 cancelamento recusado parece igual ao modelo, não importa qual das duas checagens
 (sessão ou nome) recusou."""
+
+def _customer_asked_for_a_refund(recent_context: str) -> bool:
+    """Achado do #39: a mesma mensagem do cliente ("Last time was bad. I want a
+    refund.") fazia o modelo escolher `reason="refund"` numa execução e
+    `reason="complaint"` noutra — mesmo com o eval 6 (E1, #27) já documentando essa
+    oscilação como esperada do schema (G3). O painel/selo do handoff variava junto,
+    quebrando a regra do projeto de "mesmo resultado visível em 3 execuções". Em vez
+    de reforçar ainda mais o prompt (risco já registrado em E1: reforço demais vaza
+    para outros casos), a correção é determinística aqui: se o próprio cliente pediu
+    reembolso, com todas as letras, `reason` vira sempre "refund", não importa o que
+    o modelo escolheu.
+
+    `recent_context` é mecânico (fatiamento do histórico, sem chamada ao modelo —
+    ver `interfaces/cli/tool_executor.py::_format_recent_context`), por isso dá para
+    decidir `reason` a partir dele sem depender do LLM escolher certo. Só olha
+    linhas `user:` (nunca `assistant:`): a resposta do agente pode ecoar a palavra
+    "refund" ao recusar prometer um (ver `prompts.py`), o que não deve contar como o
+    cliente pedindo. Usa `mentions_a_refund` (`application/handoff/refund_signal.py`),
+    a mesma detecção da rede de segurança do `AgentService` (#39)."""
+    for line in recent_context.splitlines():
+        role, _, text = line.partition(": ")
+        if role != "user":
+            continue
+        if mentions_a_refund(text):
+            return True
+    return False
+
 
 _INVALID_REQUEST_MESSAGES: Mapping[str, str] = {
     "customer_name_required": "The customer's name is required to book this appointment.",
@@ -471,6 +498,9 @@ class ToolRegistry:
     ) -> ToolResult:
         reason = _require_str(arguments, "reason")
         summary = _require_str(arguments, "summary")
+
+        if _customer_asked_for_a_refund(context.recent_context):
+            reason = "refund"
 
         if not context.session_id.strip() or not context.customer_name.strip():
             # Erro de quem monta o `ToolContext` (G1/G4), nunca do modelo: `reason` e
