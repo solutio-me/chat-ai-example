@@ -1,17 +1,19 @@
 """Raiz de composição do agente real (ticket G4, #6): o único lugar que liga
 configuração, repositórios Postgres (B3), retrieval (R2/R3), o cliente Anthropic (G2)
 e o registro de ferramentas (G3) a um `AgentService` (G1) de verdade, usável por um
-processo inteiro — hoje `interfaces/cli/flow.py`; `interfaces/http` (H2) pode vir a
-reaproveitar `build_composition` mais tarde, sem duplicar esta montagem.
+processo inteiro — a CLI (`interfaces/cli/flow.py`) e o processo HTTP em
+`AGENT_MODE=real` (`interfaces/http/main.py`, ticket H3, #34) reaproveitam a mesma
+`build_composition`, sem duplicar esta montagem.
 
 Ativa `AGENT_MODE=real`: tudo aqui é o adaptador de produção de cada port, nunca um
 fake de teste. Falhas de configuração (chave ausente, banco ausente) viram
-`CompositionError` com mensagem legível, para quem chama (a CLI) devolver só a
-mensagem ao usuário, nunca um stack trace de `psycopg`/`anthropic`.
+`CompositionError` com mensagem legível, para quem chama (a CLI, ou `main.py`)
+devolver só a mensagem ao usuário, nunca um stack trace de `psycopg`/`anthropic`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -19,6 +21,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 from barber_demo.application.agent.conversation import InMemoryConversationStore
 from barber_demo.application.agent.service import AgentService
+from barber_demo.application.events import AgentEvent
 from barber_demo.application.handoff import HandOffToHuman
 from barber_demo.application.knowledge import KnowledgeRetriever
 from barber_demo.application.llm import LlmConfigurationError
@@ -45,6 +48,7 @@ from barber_demo.infrastructure.postgres.knowledge_repository import (
 from barber_demo.infrastructure.postgres.service_catalog import PostgresServiceCatalog
 from barber_demo.interfaces.cli.identity import SessionIdentityStore
 from barber_demo.interfaces.cli.tool_executor import ToolRegistryExecutor
+from barber_demo.interfaces.http.chat import AgentServiceLike
 from barber_demo.interfaces.http.default_clock import SettingsClock
 
 
@@ -71,7 +75,12 @@ mensagem clara vale mais que esperar o pool inteiro por meio minuto."""
 class Composition:
     """Tudo o que `interfaces/cli/flow.py` precisa para rodar o agente real contra o
     Postgres de verdade, mais os repositórios crus para ler o estado final do banco
-    (agendamentos, handoffs) depois do fluxo."""
+    (agendamentos, handoffs) depois do fluxo.
+
+    `interfaces/http/main.py` (H3, #34) reaproveita os MESMOS `appointment_repo`,
+    `handoff_repo`, `service_catalog` e `clock` daqui para montar o painel
+    (`create_app(appointment_repo=..., ...)`) — é assim que `/chat` em `AGENT_MODE=real`
+    e o painel (`/appointments`, `/handoffs`, `/events`) enxergam o mesmo Postgres."""
 
     settings: Settings
     pool: ConnectionPool
@@ -80,12 +89,43 @@ class Composition:
     tool_executor: ToolRegistryExecutor
     appointment_repo: PostgresAppointmentRepository
     handoff_repo: PostgresHandoffRepository
+    service_catalog: PostgresServiceCatalog
 
     def close(self) -> None:
         """Fecha o pool de conexões — chamar sempre ao final do processo (`flow.py`
-        usa `try/finally`), nunca deixar conexões penduradas entre execuções do
-        `make flow`."""
+        usa `try/finally`; `interfaces/http/main.py` passa `self.close` como
+        `on_shutdown` de `create_app`), nunca deixar conexões penduradas entre
+        execuções do `make flow` nem entre reloads do processo HTTP."""
         self.pool.close()
+
+
+@dataclass(slots=True)
+class RealChatAgentService:
+    """Adapta o `AgentService` (G1) de uma `Composition` à forma mínima que `/chat`
+    exige (`interfaces.http.chat.AgentServiceLike.respond(session_id, message)`, H2),
+    aplicando ANTES de cada turno o mesmo passo de identidade explícito que
+    `interfaces/cli/flow.py` aplica (`SessionIdentityStore.remember`, ver
+    `interfaces/cli/identity.py`) — sem isso, `customer_name` nunca seria preenchido
+    fora do `make flow`, e `cancel_appointment`/`handoff_to_human` veriam sempre uma
+    sessão sem nome."""
+
+    agent_service: AgentServiceLike
+    identity_store: SessionIdentityStore
+
+    def respond(self, session_id: str, message: str) -> Iterator[AgentEvent]:
+        self.identity_store.remember(session_id, message)
+        yield from self.agent_service.respond(session_id, message)
+
+
+def build_http_agent_service(composition: Composition) -> RealChatAgentService:
+    """Atalho para `interfaces/http/main.py`: embrulha `composition.agent_service` com
+    o passo de identidade, lendo `identity_store` do MESMO `tool_executor` que a
+    composição já montou (nunca uma instância nova — perderia o nome aprendido em
+    turnos anteriores da sessão)."""
+    return RealChatAgentService(
+        agent_service=composition.agent_service,
+        identity_store=composition.tool_executor.identity_store,
+    )
 
 
 def build_composition(settings: Settings | None = None) -> Composition:
@@ -119,7 +159,8 @@ def _probe_database(pool: ConnectionPool) -> None:
         raise CompositionError(
             "Não foi possível conectar ao banco de dados em poucos segundos. "
             "Verifique se o Postgres está no ar (make up) e se a URL de conexão "
-            "configurada está correta antes de rodar 'make flow'."
+            "configurada está correta antes de usar o agente real (make flow ou "
+            "AGENT_MODE=real no processo HTTP)."
         ) from exc
 
 
@@ -190,6 +231,7 @@ def _build_composition_with_pool(settings: Settings, pool: ConnectionPool) -> Co
         tool_executor=tool_executor,
         appointment_repo=appointment_repo,
         handoff_repo=handoff_repo,
+        service_catalog=service_catalog,
     )
 
 
@@ -204,10 +246,12 @@ def _require_real_agent_config(settings: Settings) -> None:
     if missing:
         raise CompositionError(
             "Configuração ausente para o agente real: " + ", ".join(missing) + ". "
-            "Defina essas variáveis de ambiente antes de rodar 'make flow'."
+            "Defina essas variáveis de ambiente antes de usar o agente real (make "
+            "flow ou AGENT_MODE=real no processo HTTP)."
         )
     if settings.agent_mode != "real":
         raise CompositionError(
             f"AGENT_MODE={settings.agent_mode!r}: defina a variável de ambiente "
-            "AGENT_MODE=real antes de rodar 'make flow'."
+            "AGENT_MODE=real antes de usar o agente real (make flow ou AGENT_MODE=real "
+            "no processo HTTP)."
         )
