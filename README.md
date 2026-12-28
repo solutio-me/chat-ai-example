@@ -66,6 +66,8 @@ make up migrate seed ingest web-build doctor demo
 
 Porta em uso? `make demo DEMO_PORT=8001`.
 
+**Ctrl+C / SIGTERM encerra em poucos segundos**, mesmo com o painel ou o chat abertos: `make demo`/`make demo-scripted` sobem o uvicorn com `--timeout-graceful-shutdown 2`, que força o fechamento de qualquer stream SSE pendurado (`/events`, `/chat`) passados 2s — nunca precisa de `kill -9`. Efeito colateral intencional: um turno de `/chat` ainda em andamento nesse instante é cortado (a resposta do agente não chega ao cliente), mas qualquer efeito já commitado (agendamento, transferência) continua valendo — o shutdown do processo tem prioridade sobre esperar o agente terminar.
+
 ## Como gravar
 
 1. `make doctor` até aparecer `OK`. Ele confere Docker, banco, base de conhecimento, modelo de embeddings, chave presente, relógio fixo (`NOW`), build web, portas, varredura de segredos nos arquivos versionados e que nada na tela cite a versão do modelo. **Ele nunca imprime o valor de uma chave.**

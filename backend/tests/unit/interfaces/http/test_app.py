@@ -420,3 +420,42 @@ def test_events_client_disconnect_does_not_crash_the_server(tmp_path: Path) -> N
 
     # O servidor segue de pé e respondendo outras rotas normalmente.
     assert client.get("/health").status_code == 200
+
+
+def _drain_lines(response: Any, out: list[str]) -> None:
+    for line in response.iter_lines():
+        out.append(line)
+
+
+def test_events_stream_ends_when_server_shutdown_is_signaled(tmp_path: Path) -> None:
+    """H2b (#35): `SIGTERM` com o painel aberto não pode travar o uvicorn em "Waiting
+    for connections to close" — o stream de `/events` precisa sair sozinho assim que o
+    PRÓPRIO servidor sinaliza desligamento, sem esperar o cliente cair. `client.portal`
+    (anyio) é a forma thread-safe de sinalizar o `asyncio.Event` de dentro do loop que
+    está servindo o stream, sem fechar o transporte (que simularia desconexão do
+    cliente, já coberto pelo teste acima, em vez de shutdown do servidor)."""
+    bus = InProcessEventBus()
+    app = create_app(event_bus=bus, frontend_build_dir=tmp_path / "no-build-here")
+
+    with TestClient(app) as client:
+        with client.stream("GET", "/events") as response:
+            deadline = time.monotonic() + _SSE_READ_TIMEOUT
+            while bus.subscriber_count() < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert response.status_code == 200
+            assert bus.subscriber_count() == 1
+
+            out: list[str] = []
+            reader = threading.Thread(target=_drain_lines, args=(response, out), daemon=True)
+            reader.start()
+
+            assert client.portal is not None
+            client.portal.call(app.state.shutdown_event.set)
+
+            reader.join(timeout=_SSE_READ_TIMEOUT)
+            assert not reader.is_alive(), "o stream /events deveria terminar ao sinal de shutdown"
+
+        deadline = time.monotonic() + _SSE_READ_TIMEOUT
+        while bus.subscriber_count() != 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert bus.subscriber_count() == 0

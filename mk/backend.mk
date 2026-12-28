@@ -32,8 +32,14 @@ backend-test: ## Testes do backend (pytest, sem os lentos — ver backend-test-s
 # .env local do operador): sobe `/chat` com o `ScriptedAgent`, sem LLM, sem chave, sem
 # Postgres — "destrava o frontend sem esperar o agente real" (critério de aceite do
 # ticket). Nenhum segredo chega perto deste alvo de propósito.
+# --timeout-graceful-shutdown (H2b, #35): o uvicorn espera as conexões existentes
+# fecharem ANTES de rodar o evento `lifespan.shutdown()` da aplicação (onde o
+# `asyncio.Event` de app.py é sinalizado) — com `/events` ou `/chat` ainda abertos,
+# esse sinal nunca chega a tempo e o processo travaria para sempre em "Waiting for
+# connections to close" sem este teto. Confirmado contra o uvicorn real (QA do #35).
 demo-scripted: ## Sobe a API em AGENT_MODE=scripted (sem LLM, sem chave, sem Postgres)
-	cd backend && AGENT_MODE=scripted uv run uvicorn barber_demo.interfaces.http.main:app --port 8000
+	cd backend && AGENT_MODE=scripted uv run uvicorn barber_demo.interfaces.http.main:app \
+		--port 8000 --timeout-graceful-shutdown 2
 
 # Alvos de banco (B3, dono: infrastructure/postgres/ e backend/migrations/).
 # Todos dependem de check-env (mk/infra.mk, D1): falham cedo e com mensagem clara se

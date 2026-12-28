@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from barber_demo.application.events import AgentEvent, TypingEvent
+from barber_demo.application.events import AgentEvent, DoneEvent, TypingEvent
 from barber_demo.infrastructure.config import Settings
 from barber_demo.infrastructure.events.in_process_bus import InProcessEventBus
 from barber_demo.interfaces.http.app import create_app
@@ -211,6 +211,63 @@ def test_chat_client_disconnect_mid_stream_does_not_crash_the_server(tmp_path: P
     assert client.post(
         "/chat", json={"session_id": "another-session", "message": "Hi!"}
     ).status_code == 200
+
+
+def _drain_lines(response: Any, out: list[str]) -> None:
+    for line in response.iter_lines():
+        out.append(line)
+
+
+def test_chat_in_progress_turn_does_not_block_server_shutdown(tmp_path: Path) -> None:
+    """H2b (#35): um turno de `/chat` em andamento (a thread do agente ainda bloqueada,
+    ex. chamada de rede no modo real) também não pode travar o shutdown do uvicorn — o
+    stream precisa parar de repassar eventos assim que o PRÓPRIO servidor sinaliza
+    desligamento, mesmo sem o agente ter terminado de responder. `client.portal` (anyio)
+    sinaliza o `asyncio.Event` de forma thread-safe, sem fechar o transporte (que
+    simularia desconexão do cliente, já coberto pelo teste acima, não shutdown)."""
+    release = threading.Event()
+
+    class _SlowAgent:
+        def respond(self, session_id: str, message: str) -> Iterator[AgentEvent]:
+            yield TypingEvent()
+            release.wait(timeout=20.0)  # simula a chamada de rede real ainda em curso
+            yield DoneEvent()
+
+    app = create_app(
+        settings=_golden_settings(),
+        agent_service=_SlowAgent(),
+        frontend_build_dir=tmp_path / "no-build-here",
+    )
+
+    try:
+        with (
+            TestClient(app) as client,
+            client.stream(
+                "POST", "/chat", json={"session_id": "demo-session", "message": "Hi!"}
+            ) as response,
+        ):
+            assert response.status_code == 200
+            out: list[str] = []
+            reader = threading.Thread(target=_drain_lines, args=(response, out), daemon=True)
+            reader.start()
+
+            # Espera o `typing` para garantir que o turno começou e a thread do
+            # agente está bloqueada em `release.wait()` — "em andamento" de verdade.
+            deadline = time.monotonic() + 20.0
+            while not out and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert out and out[0] == "event: typing"
+
+            assert client.portal is not None
+            client.portal.call(app.state.shutdown_event.set)
+
+            reader.join(timeout=20.0)
+            assert not reader.is_alive(), (
+                "o stream /chat deveria terminar ao sinal de shutdown, mesmo com o "
+                "turno ainda em andamento"
+            )
+    finally:
+        release.set()  # libera a thread do agente, não vaza entre testes
 
 
 def test_real_agent_mode_requires_a_composed_agent_service(tmp_path: Path) -> None:
