@@ -39,8 +39,11 @@ demo: check-env ## Sobe API + frontend (build web) na mesma origem (porta DEMO_P
 	@test -f frontend/build/web/index.html || { \
 	  echo "ERRO: frontend/build/web não existe. Rode: make web-build"; exit 1; }
 	@echo "Demo em http://$(DEMO_HOST):$(DEMO_PORT)  (Ctrl+C para parar; demo with fictional data)"
+	# --timeout-graceful-shutdown (H2b, #35): com /events ou /chat abertos (painel ou
+	# chat em uso), o uvicorn só roda o `lifespan.shutdown()` da app DEPOIS de esperar
+	# as conexões existentes fecharem — sem este teto, Ctrl+C travaria para sempre.
 	cd backend && uv run --env-file ../$(ENV_FILE) uvicorn barber_demo.interfaces.http.main:app \
-		--host $(DEMO_HOST) --port $(DEMO_PORT)
+		--host $(DEMO_HOST) --port $(DEMO_PORT) --timeout-graceful-shutdown 2
 
 doctor: ## Check de pré-voo da gravação: imprime OK ou FAIL com a causa (nunca imprime segredo)
 	@ENV_FILE=$(ENV_FILE) COMPOSE_FILE=$(COMPOSE_FILE) bash scripts/doctor.sh
