@@ -39,7 +39,7 @@ demo-scripted: ## Sobe a API em AGENT_MODE=scripted (sem LLM, sem chave, sem Pos
 # Todos dependem de check-env (mk/infra.mk, D1): falham cedo e com mensagem clara se
 # faltar .env ou o Docker não estiver rodando, em vez de um erro de conexão confuso.
 
-backend-migrate: check-env ## Aplica as migrations pendentes no Postgres (idempotente)
+backend-migrate: check-env db-ensure ## Aplica as migrations pendentes no Postgres (idempotente)
 	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.infrastructure.postgres.migrations
 
 backend-seed: check-env ## Semeia dados fictícios idempotentes (serviços + 1 horário ocupado "amanhã")
