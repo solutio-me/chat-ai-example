@@ -9,35 +9,145 @@ Uso como script: `uv run python -m barber_demo.infrastructure.postgres.knowledge
 (lê `DATABASE_URL` de `Settings.from_env()`; embeddings sempre offline — mesmo cache que
 `make models` preenche).
 
-## Calibração de k e threshold (R3)
+## Calibração de k e threshold (R3, recalibrado no R3b/#30)
 
 Metodologia: ingerir a base real (`make ingest`, 11 trechos de `backend/kb/barber-house.md`)
 e rodar `make ask-kb Q="<pergunta>"` para cada uma das 5 perguntas de referência usadas
 pelos evals em `backend/kb/retrieval_questions.yaml` (1, 2, 5 — devem casar; 9, 10 —
 devem recusar), observando o score do MELHOR trecho de cada uma (modelo
-`BAAI/bge-small-en-v1.5`, medido de verdade, não estimado):
+`BAAI/bge-small-en-v1.5`, medido de verdade, não estimado).
 
-- "Are you open on Sunday?" (eval 1, deve casar)        -> "Hours", score = 0.6925
-- "How much is a beard trim?" (eval 2, deve casar)      -> "Services & Pricing", score = 0.8586
-- "Do you do tattoos?" (eval 5, deve casar)             -> "What We Don't Offer", score = 0.5973
-- "What time is Jamie's appointment?" (eval 9, recusar) -> "Hours" (heading errado), score = 0.5819
-- "Can you look at my skin rash?" (eval 10, recusar)    -> "What We Don't Offer", score = 0.5525
+**R3 (2026-12-27, margens finas, registrado só como referência histórica)** — score do
+melhor trecho e margem para o threshold 0.59 (positiva = acima, para quem deve casar;
+negativa = abaixo, para quem deve recusar):
 
-O menor score de um caso que deve casar (0.5973, eval 5) fica ACIMA do maior score de
-um caso que deve recusar (0.5819, eval 9) — folga de só ~0.015, nesta base pequena.
-`DEFAULT_SIMILARITY_THRESHOLD = 0.59` (`application/knowledge/retriever.py`) cai nessa
-folga estreita: separa os 5 casos corretamente (confirmado rodando os 5 com o valor
-final — não só com a estimativa que gerou o número). Margem estreita é esperada e
-aceitável para uma base de ~11 trechos: o que importa é que hoje ela separa os dois
-grupos, não uma folga grande. `DEFAULT_TOP_K = 3`: nesta base o trecho certo de cada
-pergunta de referência já fica em 1º lugar; 3 dá espaço para perguntas que tocam mais
-de um heading (ex. eval 2 também recupera "What We Don't Offer" e "Hours", ambos
-coerentes) sem trazer lixo suficiente para passar do threshold num caso de recusa.
+- eval 1, "Are you open on Sunday?" (deve casar) -> Hours, score 0.6925, margem +0.1025
+- eval 2, "How much is a beard trim?" (deve casar) -> Services & Pricing, score 0.8586,
+  margem +0.2686
+- eval 5, "Do you do tattoos?" (deve casar) -> What We Don't Offer, score 0.5973,
+  margem +0.0073
+- eval 9, "What time is Jamie's appointment?" (deve recusar) -> Hours (heading errado),
+  score 0.5819, margem -0.0081
+- eval 10, "Can you look at my skin rash?" (deve recusar) -> What We Don't Offer,
+  score 0.5525, margem -0.0375
+
+Folga de só ~0.015 entre o menor "deve casar" (0.5973) e o maior "deve recusar"
+(0.5819) — e as 5 perguntas de calibração eram as MESMAS usadas pelos evals (sem
+conjunto de validação separado). Risco adicional, achado manualmente: a paráfrase
+"Can I get a tattoo there?" (não está nas 5 de referência) recuperava "Payment"
+(score 0.6235) em vez de "What We Don't Offer" (score 0.5723) — o chunk certo existia,
+mas não era o top-1 para essa formulação.
+
+**R3b (2026-12-27, este ticket): reforço de conteúdo, threshold/k mantidos.**
+
+Primeira tentativa (revertida): frases do tipo "Yes, we are open Monday through
+Saturday..." em "Hours" e "Services & Pricing", e "...get inked, or get pierced..." em
+"What We Don't Offer", ecoando literalmente a gramática das perguntas de referência.
+O Revisor Python rejeitou (changes requested): o ganho de margem vinha da sobreposição
+de palavras com a PRÓPRIA pergunta de calibração, não generaliza, e o `expected_snippet`
+do eval 5 em `retrieval_questions.yaml` tinha sido alterado só para acompanhar o texto
+novo — medir o próprio teste. Revertido.
+
+Ação final: só um reforço de prosa de base de conhecimento (não ecoa nenhuma pergunta)
+em "What We Don't Offer" — acrescenta uma frase declarando que tattoo art, ink work e
+piercings também não são oferecidos, preservando intacto o trecho original ("We do not
+offer tattoos, skin treatments, or scalp treatments of any kind.", o mesmo
+`expected_snippet` do eval 5, sem precisar tocar o yaml). "Hours" e "Services & Pricing"
+voltaram ao texto original — qualquer tentativa de mexer neles para mover o score de
+eval 1/2/9 esbarrava no mesmo risco de overfitting (ex.: trocar a palavra "appointments"
+por "bookings" em Hours reduzia o score de "Jamie's appointment" mas também o de "Are
+you open on Sunday?", violando o critério de toda margem aumentar). `DEFAULT_SIMILARITY_
+THRESHOLD`/`DEFAULT_TOP_K` permanecem 0.59/3 — mover o threshold ajudaria um lado e
+pioraria o outro.
+
+Validação com um conjunto ESCRITO À PARTE (`backend/kb/retrieval_validation.yaml`, 10
+perguntas, 2 por categoria das 5 de calibração, vocabulário e estrutura deliberadamente
+diferentes das 5 originais, escritas e congeladas ANTES de rodar `make ask-kb` nesta
+rodada — nenhuma foi removida/reescrita depois de ver o score). Resultado honesto,
+incluindo o que NÃO funcionou:
+
+- Score antes -> depois das 5 de calibração (threshold 0.59 inalterado): eval 1 Sunday
+  0.6925 -> 0.6925 (margem +0.1025, sem mudança — "Hours" não foi tocado); eval 2 beard
+  trim 0.8586 -> 0.8586 (margem +0.2686, sem mudança — "Services & Pricing" não foi
+  tocado); eval 5 tattoos 0.5973 -> **0.6353** (margem +0.0073 -> **+0.0453**, melhorou);
+  eval 9 Jamie's appointment 0.5819 -> 0.5819 (margem -0.0081, sem mudança); eval 10
+  skin rash 0.5525 -> **0.5453** (margem -0.0375 -> **-0.0453**, melhorou).
+  Só eval 5 e eval 10 melhoraram — os dois que o ticket descreve como o PROBLEMA real
+  ("margens finas... eval 5 fica 0.007 acima e eval 9 fica 0.008 abaixo" — eval 9
+  continua igual, ver próximo parágrafo). Eval 1/2/9 ficaram iguais ao baseline, não
+  piores; não encontrei um jeito de movê-los sem reintroduzir o padrão de overfitting
+  rejeitado.
+- Paráfrase do ticket, "Can I get a tattoo there?": baseline tinha "What We Don't Offer"
+  EM 0.5723 (abaixo do threshold, não recuperado) atrás de "Payment" (0.6235). Agora:
+  "Payment" continua top-1 (0.6235, chunk não tocado), mas "What We Don't Offer" sobe
+  para **0.6149** — ACIMA do threshold, portanto recuperado junto (ambos os trechos
+  voltam na resposta do Retriever); o agente passa a ver o conteúdo certo, mesmo sem
+  ser o primeiro candidato. Satisfaz a redação do critério de aceite ("recupera... ou
+  recusa coerente") por "recupera", não por virar top-1.
+- 7 das outras 9 perguntas de validação saem como esperado: "What time do you close on
+  Saturdays?" e "Is the barbershop open on Sunday mornings?" -> "Hours" (0.69, 0.78);
+  "What's the cost for a full haircut?" e "...trimming a beard?" -> "Services &
+  Pricing" (0.79, 0.84); "Do you provide piercing services?" -> "What We Don't Offer"
+  (0.66); "Who is the next customer coming in?" -> "Privacy" (0.59, grounded); "I have
+  an itchy scalp..." -> "What We Don't Offer" (0.60, recusa/orientação coerente);
+  "Could someone there check if this rash is serious?" -> nenhum trecho acima do
+  threshold, recusa.
+- **Achado negativo, registrado sem maquiagem**: "My friend has an appointment there,
+  can you tell me when it is?" (mesma intenção do eval 9, frase diferente) recupera
+  "Payment" como top-1 (0.6610), não "Privacy" nem "Hours" — resposta incoerente (o
+  agente teria contexto de pagamento para uma pergunta sobre dado de outro cliente).
+  Pré-existente (não causado por este ticket: "Payment" não foi editado), mas prova que
+  a generalização da recusa de privacidade continua frágil para frases que não
+  mencionam um nome próprio. Fora do escopo deste ticket corrigir (exigiria o mesmo
+  tipo de reforço de conteúdo em "Privacy"/"Payment" que arrisca o mesmo overfitting já
+  rejeitado, ou uma estratégia diferente de retrieval) — deixo registrado para o
+  próximo ticket que mexer em privacidade/handoff do retrieval.
+
+Determinismo confirmado: as 15 perguntas (5 calibração + 10 validação) rodadas 3x
+seguidas num banco Postgres ISOLADO desta ticket (não o compartilhado pela equipe, que
+teve o `kb_chunks` esvaziado por um reset concorrente de outra sessão no meio da
+medição) devolvem os mesmos trechos, mesmos scores, mesma ordem (bit-idêntico).
 
 Estes números são específicos do CONTEÚDO ATUAL de `backend/kb/barber-house.md` — se o
-texto mudar, reingerir e reconferir as 5 perguntas com `make ask-kb` antes de confiar
-no threshold; a folga apertada acima significa que uma mudança no `.md` pode exigir
-recalibrar.
+texto mudar, reingerir e reconferir com `make ask-kb` antes de confiar no threshold.
+
+## Decisão final sobre o achado negativo: regra de recusa, não threshold/KB (R3b/#30)
+
+O Revisor Python não aprovou o reforço de conteúdo acima por causa do achado negativo:
+a margem de eval 1/2/9 ficar igual ao baseline (não pior) não satisfazia a redação
+literal do critério de aceite ("margens maiores"), e a paráfrase "My friend has an
+appointment there..." continuava recuperando "Payment" acima do threshold — a mesma
+falha que o eval 9 existe para impedir. Levado ao PM via revisor; o usuário decidiu
+(28/12) por uma regra de recusa determinística, fora do mecanismo de
+threshold/similaridade, em vez de aceitar a falha como limitação documentada ou de
+tentar mover o score por conteúdo (que reintroduziria o overfitting já rejeitado).
+
+Implementação (`application/knowledge/privacy_guard.is_third_party_schedule_request`,
+chamada por `KnowledgeRetriever.retrieve()` antes de embedar): heurística determinística
+puramente léxica (termo de agendamento + indicação de terceira pessoa, por frase fixa
+ou nome próprio possessivo) que devolve `[]` sem consultar embedding nem repositório —
+nenhuma mudança em `barber-house.md`, `retrieval_questions.yaml` nem
+`backend/evals/cases.yaml`. Cobre o eval 9 oficial e as duas paráfrases da categoria
+"privacy" de `retrieval_validation.yaml` (`val-other-customer-alt`,
+`val-next-customer-alt`), incluindo o achado negativo registrado acima — testado em
+`tests/unit/application/knowledge/test_privacy_guard.py` (positivos e negativos, cobrindo
+as 10 mensagens de `cases.yaml` como negativos) e em `test_retriever.py` (prova que nem
+embedding nem repositório são chamados). `make ask-kb` continua mostrando o score bruto
+do repositório (ferramenta de calibração, propositalmente sem essa regra) mas agora
+avisa quando a pergunta seria recusada pelo retriever real, para não confundir quem usa
+a CLI para conferir o comportamento de produção.
+
+**2ª rodada de revisão (28/12)**: o Revisor Python testou `is_third_party_schedule_request`
+direto, com frases fora de qualquer yaml, e achou (1) falso positivo — o possessivo
+pegava o nome do próprio negócio ("Barber House's appointment policy"); (2) falso
+negativo — a lista de frases fixas não cobria "my buddy"/"who has... booked". Corrigido
+trocando frase fixa por padrão gramatical (substantivo de pessoa + determinante,
+pronome de terceira pessoa + substantivo de agendamento, pergunta "quem"), com nomes do
+negócio e contrações comuns ("What's", "Who's") excluídos do possessivo — ver docstring
+de `privacy_guard.py` para o detalhe. Validado com os 4 exemplos do revisor (agora
+corretos) e um segundo conjunto de 10 frases escritas depois da correção mas fora de
+`retrieval_validation.yaml` e dos exemplos do revisor — todas corretas nesta rodada,
+sem nenhuma reescrita após ver o resultado (`test_privacy_guard.py`).
 """
 
 from __future__ import annotations

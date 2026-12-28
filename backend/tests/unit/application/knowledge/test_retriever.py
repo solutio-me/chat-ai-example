@@ -19,7 +19,11 @@ from barber_demo.domain.retrieval_result import RetrievalResult
 
 
 class _FakeEmbeddingModel:
+    def __init__(self) -> None:
+        self.embed_calls: list[str] = []
+
     def embed(self, text: str) -> Sequence[float]:
+        self.embed_calls.append(text)
         return [float(len(text))]
 
     def embed_many(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
@@ -97,3 +101,18 @@ def test_accepts_any_embedding_model_duck_typed(embedding_model: EmbeddingModel)
 
 def test_accepts_any_knowledge_repository_duck_typed() -> None:
     assert isinstance(_FakeKnowledgeRepository(()), KnowledgeRepository)
+
+
+def test_blocks_third_party_schedule_requests_before_touching_embedding_or_repository() -> None:
+    # R3b (#30): pedido sobre agendamento de outra pessoa nunca deve custar um
+    # embedding nem uma ida ao repositório — a recusa é decidida antes, por
+    # `is_third_party_schedule_request` (ver privacy_guard.py).
+    embedding_model = _FakeEmbeddingModel()
+    repository = _FakeKnowledgeRepository((_result("c1", 0.95, heading="Payment"),))
+    retriever = KnowledgeRetriever(embedding_model, repository)
+
+    results = retriever.retrieve("What time is Jamie's appointment?")
+
+    assert results == []
+    assert embedding_model.embed_calls == []
+    assert repository.requested_top_k is None
