@@ -103,14 +103,14 @@ _OWNERSHIP_NOT_AUTHORIZED = ToolResult(
     data={
         "error": "not_authorized",
         "message": (
-            "This appointment does not belong to the current customer; it cannot be "
-            "cancelled."
+            "This appointment does not belong to the current customer; it cannot be cancelled."
         ),
     },
 )
 """Mesmo shape do `not_authorized` que a checagem por nome (abaixo) já devolve — um
 cancelamento recusado parece igual ao modelo, não importa qual das duas checagens
 (sessão ou nome) recusou."""
+
 
 def _customer_asked_for_a_refund(recent_context: str) -> bool:
     """Achado do #39: a mesma mensagem do cliente ("Last time was bad. I want a
@@ -125,18 +125,22 @@ def _customer_asked_for_a_refund(recent_context: str) -> bool:
 
     `recent_context` é mecânico (fatiamento do histórico, sem chamada ao modelo —
     ver `interfaces/cli/tool_executor.py::_format_recent_context`), por isso dá para
-    decidir `reason` a partir dele sem depender do LLM escolher certo. Só olha
-    linhas `user:` (nunca `assistant:`): a resposta do agente pode ecoar a palavra
-    "refund" ao recusar prometer um (ver `prompts.py`), o que não deve contar como o
-    cliente pedindo. Usa `mentions_a_refund` (`application/handoff/refund_signal.py`),
-    a mesma detecção da rede de segurança do `AgentService` (#39)."""
+    decidir `reason` a partir dele sem depender do LLM escolher certo. Só a ÚLTIMA
+    linha `user:` conta (nunca `assistant:`, nem uma linha `user:` mais antiga):
+    revisão do Revisor Python (#39, 1ª rodada) — olhar todas as linhas `user:` fazia
+    uma pergunta de reembolso ANTIGA nesta mesma conversa colorir como "refund" um
+    handoff posterior por outro motivo (ex.: reclamação sem reembolso). A resposta
+    do agente também pode ecoar a palavra "refund" ao recusar prometer um (ver
+    `prompts.py`), o que não deve contar como o cliente pedindo — por isso `role !=
+    "user"` já é ignorado antes de chegar aqui. Usa `mentions_a_refund`
+    (`application/handoff/refund_signal.py`), a mesma detecção (de PEDIDO explícito,
+    não da palavra solta) da rede de segurança do `AgentService` (#39)."""
+    last_user_text: str | None = None
     for line in recent_context.splitlines():
         role, _, text = line.partition(": ")
-        if role != "user":
-            continue
-        if mentions_a_refund(text):
-            return True
-    return False
+        if role == "user":
+            last_user_text = text
+    return last_user_text is not None and mentions_a_refund(last_user_text)
 
 
 _INVALID_REQUEST_MESSAGES: Mapping[str, str] = {
@@ -366,9 +370,7 @@ class ToolRegistry:
                 error="slot_taken",
                 data={
                     "status": "slot_taken",
-                    "alternatives": [
-                        start.strftime("%H:%M") for start in result.alternatives
-                    ],
+                    "alternatives": [start.strftime("%H:%M") for start in result.alternatives],
                     "message": (
                         "That time is already booked. Offer the customer one of the "
                         "alternatives instead of retrying the same time."

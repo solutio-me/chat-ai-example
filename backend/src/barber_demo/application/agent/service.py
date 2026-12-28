@@ -257,9 +257,7 @@ class AgentService:
         if domain_event is not None:
             yield domain_event
 
-    def _finish_turn(
-        self, session_id: str, response: LlmResponse
-    ) -> Iterator[AgentEvent]:
+    def _finish_turn(self, session_id: str, response: LlmResponse) -> Iterator[AgentEvent]:
         self.conversation_store.append(
             session_id, LlmMessage(role="assistant", content=response.text)
         )

@@ -34,6 +34,7 @@ class _InMemoryAppointmentOwnership:
     def session_id_for(self, appointment_id: str) -> str | None:
         return self.owners.get(appointment_id)
 
+
 _TZ = UTC
 _NOW = datetime(2026, 6, 18, 13, 0, tzinfo=_TZ)
 _VALID_SUMMARY = "Customer asks for a refund over a bad haircut from last week."
@@ -254,6 +255,33 @@ def test_refund_wording_match_is_case_insensitive_and_also_matches_money_back() 
     card = result.data["handoff"]
     assert isinstance(card, dict)
     assert card["reason"] == "refund"
+
+
+def test_older_refund_request_does_not_color_a_later_unrelated_handoff() -> None:
+    """Revisão do Revisor Python (#39, 1ª rodada): olhar todas as linhas `user:` do
+    histórico fazia um pedido de reembolso MAIS ANTIGO nesta mesma conversa colorir
+    como "refund" um handoff posterior por outro motivo. Só a mensagem do turno
+    atual (a última linha `user:`) conta."""
+    registry = _registry(_RecordingPublisher(), InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "complaint", "summary": _VALID_SUMMARY},
+        context=ToolContext(
+            session_id="session-1",
+            customer_name="Alex Demo",
+            recent_context=(
+                "user: I want a refund for my last haircut.\n"
+                "assistant: I'm sorry to hear that. A team member will follow up.\n"
+                "user: Also, the staff member was rude to me."
+            ),
+        ),
+    )
+
+    assert result.ok is True
+    card = result.data["handoff"]
+    assert isinstance(card, dict)
+    assert card["reason"] == "complaint"
 
 
 def test_the_agents_own_reply_mentioning_refund_does_not_force_the_reason() -> None:

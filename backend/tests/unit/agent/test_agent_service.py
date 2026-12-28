@@ -182,9 +182,7 @@ def test_refund_without_any_tool_call_triggers_the_safety_net_handoff() -> None:
     )
     tool_executor = RecordingToolExecutor(
         responses={
-            "handoff_to_human": ToolResult(
-                ok=True, data={"handoff_id": "ho_1", "reason": "refund"}
-            )
+            "handoff_to_human": ToolResult(ok=True, data={"handoff_id": "ho_1", "reason": "refund"})
         }
     )
     service = _service(llm=llm, tool_executor=tool_executor)
@@ -217,6 +215,21 @@ def test_refund_without_any_tool_call_triggers_the_safety_net_handoff() -> None:
     # A resposta do modelo (que já era razoável, só não transferiu) é preservada.
     token = next(event for event in events if isinstance(event, TokenEvent))
     assert "staff member" in token.text
+
+
+def test_safety_net_does_not_trigger_for_a_refund_policy_question() -> None:
+    """Revisão do Revisor Python (#39, 1ª rodada): uma pergunta de política
+    ("What is your refund policy?") é dúvida para a KB/RAG responder, nunca um
+    pedido de transferência — a rede de segurança não deve abrir handoff aqui."""
+    llm = ScriptedLlmClient([LlmResponse(text="We offer refunds within 7 days of service.")])
+    tool_executor = RecordingToolExecutor()
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "What is your refund policy?"))
+
+    assert not any(isinstance(event, HandoffEvent | ToolEvent) for event in events)
+    assert tool_executor.calls == []
+    assert isinstance(events[-1], DoneEvent)
 
 
 def test_safety_net_does_not_duplicate_when_the_model_already_called_handoff() -> None:

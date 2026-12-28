@@ -5,10 +5,13 @@ from barber_demo.application.handoff.handoff_to_human import (
     HandOffToHumanResult,
     handoff_card,
 )
-from barber_demo.application.handoff.refund_signal import REFUND_PHRASES, mentions_a_refund
+from barber_demo.application.handoff.refund_signal import (
+    REFUND_REQUEST_PHRASES,
+    mentions_a_refund,
+)
 
 __all__ = [
-    "REFUND_PHRASES",
+    "REFUND_REQUEST_PHRASES",
     "HandOffToHuman",
     "HandOffToHumanResult",
     "handoff_card",

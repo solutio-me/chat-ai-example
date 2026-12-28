@@ -139,6 +139,4 @@ def test_never_offers_a_time_at_exactly_closing_with_nonzero_duration() -> None:
     assert isinstance(result, FreeSlotsFound)
     assert time(19, 0) not in result.slot_starts
     assert all(start < time(19, 0) for start in result.slot_starts)
-    assert timedelta() < next(
-        s.duration for s in BARBER_HOUSE_SERVICES if s.id == "haircut"
-    )
+    assert timedelta() < next(s.duration for s in BARBER_HOUSE_SERVICES if s.id == "haircut")
