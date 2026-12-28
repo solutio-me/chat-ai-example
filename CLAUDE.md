@@ -22,14 +22,16 @@ Tudo pelo `make` na raiz (`make help` lista os alvos; os que dependem de algo au
 | Build do frontend (offline, `BACKEND=http`; `DEMO_BACKEND=scripted` para o fake) | `make web-build` |
 | Rodar a demo (API + build web, mesma origem, `DEMO_PORT`, padrão 8000) | `make demo` (API + web) / `make demo-scripted` (só API roteirizada, sem modelo nem Postgres) |
 | Check de pré-voo da gravação (`OK`/`FAIL`, nunca imprime segredo) | `make doctor` |
-| Lint, tipos, testes do backend | `make lint`, `make typecheck`, `make test` (`make backend-test-slow` inclui o teste real de embeddings) |
+| Lint, tipos, testes do backend | `make lint`, `make typecheck`, `make test` (`make backend-test-slow` inclui o teste real de embeddings; integração — `tests/integration/`, ex.: `make test TEST_DATABASE_URL=postgresql://.../algo_test` — pulada com aviso sem `TEST_DATABASE_URL`, nunca contra o banco compartilhado) |
 | Lint e testes do frontend | `make web-analyze`, `make web-test` |
 | Fluxo da seção 3 contra o agente real, sem UI (`AGENT_MODE=real`, chave com saldo) | `make flow` |
 | Evals (passou / não passou) | `make evals` (roda contra o agente real e exige `EVAL_DATABASE_URL`, um banco separado, nunca igual a `DATABASE_URL`) |
 | Consultar o retrieval sem LLM | `make ask-kb Q="pergunta"` |
 | Frontend em desenvolvimento | `make web-run` (`BACKEND=scripted\|http`), `make web-api-fake` |
 
-Variáveis do `.env` que o `make doctor` confere: `AGENT_MODE` (`real` para gravar), `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL` (nunca impressas), `NOW` (ISO 8601 **com fuso**, o backend recusa sem), `EVAL_DATABASE_URL` (separada de `DATABASE_URL`).
+Variáveis do `.env` que o `make doctor` confere: `AGENT_MODE` (`real` para gravar), `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL` (nunca impressas), `NOW` (ISO 8601 **com fuso**, o backend recusa sem), `EVAL_DATABASE_URL` (separada de `DATABASE_URL`). `TEST_DATABASE_URL` (separada das duas, só para `tests/integration/`, nome do banco terminado em `_test`, nunca `barber_house`) não é conferida pelo doctor — sem ela a integração só é pulada, nunca falha a gravação.
+
+`LOG_LEVEL` (opcional): `make evals` mostra por padrão só o relatório passou/não passou; `LOG_LEVEL=DEBUG make evals` traz de volta o log JSON de cada turno do agente, para depurar.
 
 Gravação: `make setup && make up migrate seed ingest web-build doctor demo`. O backend usa uv (Python 3.12/3.13); os alvos de banco passam `--env-file ../.env` ao `uv run`.
 

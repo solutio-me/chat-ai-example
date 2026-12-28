@@ -17,9 +17,19 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from collections.abc import Mapping
 from typing import Any
+
+_LOG_LEVEL_ENV_VAR = "LOG_LEVEL"
+_LEVEL_BY_NAME = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARNING": logging.WARNING,
+    "ERROR": logging.ERROR,
+    "CRITICAL": logging.CRITICAL,
+}
 
 _REDACTED = "<redacted>"
 _SECRET_KEY_MARKERS = (
@@ -77,3 +87,16 @@ def configure_logging(level: int = logging.INFO) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
+
+
+def resolve_log_level(default: int) -> int:
+    """Lê `LOG_LEVEL` do ambiente (DEBUG/INFO/WARNING/ERROR/CRITICAL, sem distinguir
+    caixa); devolve `default` se a variável estiver ausente ou com um nome
+    desconhecido. Uso (ticket T1, #33): `make evals` passa um `default` mais quieto
+    (WARNING) para não poluir a tela da gravação com o JSON de cada turno do agente —
+    `LOG_LEVEL=DEBUG make evals` continua disponível para depurar. Outros CLIs
+    (`make flow`, `make migrate` etc.) continuam chamando `configure_logging()` sem
+    isto, no `level=logging.INFO` de sempre: não é o escopo deste ticket mexer na
+    verbosidade deles."""
+    name = os.environ.get(_LOG_LEVEL_ENV_VAR, "").strip().upper()
+    return _LEVEL_BY_NAME.get(name, default)

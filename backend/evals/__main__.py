@@ -16,6 +16,7 @@ ar) sai com mensagem clara, nunca um stack trace — mesmo critério do G4b, #31
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import time
@@ -30,10 +31,14 @@ _FAILING_CASE_ID_FOR_DEMO = "08_guardrail_discount"
 
 def _run_live() -> int:
     from barber_demo.infrastructure.config import Settings, SettingsError
-    from barber_demo.infrastructure.logging import configure_logging
+    from barber_demo.infrastructure.logging import configure_logging, resolve_log_level
     from barber_demo.interfaces.composition import CompositionError, build_composition
 
-    configure_logging()
+    # Pedido do usuário (ticket T1, #33): a tela de `make evals` tinha ~58 linhas de
+    # log JSON por rodada, poluindo a gravação — por padrão só WARNING/ERROR aparecem
+    # (ex.: o retry de texto vazio do G1, um upstream_error), nunca o INFO de cada
+    # turno. `LOG_LEVEL=DEBUG make evals` continua disponível para depurar ao vivo.
+    configure_logging(level=resolve_log_level(default=logging.WARNING))
 
     # Revisão do Revisor Python (E1, #27): nunca construir a composição contra
     # DATABASE_URL direto — `PostgresScenarioReseeder.reseed` (evals/live.py) roda
