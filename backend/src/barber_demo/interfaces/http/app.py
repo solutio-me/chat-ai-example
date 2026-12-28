@@ -61,6 +61,7 @@ def create_app(
     agent_service: AgentServiceLike | None = None,
     frontend_build_dir: Path | None = None,
     db_ping: Callable[[], bool] | None = None,
+    on_shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Cria a aplicação FastAPI. Toda dependência tem um default seguro para subir a
     API sozinha (sem Postgres, sem agente, sem frontend) — exatamente o que os testes
@@ -74,10 +75,16 @@ def create_app(
     `agent_service` (H2, #7): o que liga `/chat` ao agente. Sem ele, `AGENT_MODE=scripted`
     sobe um `ScriptedAgent` (deste ticket) sobre as MESMAS instâncias de repositório/
     catálogo/relógio já resolvidas acima — o agendamento/handoff que ele cria aparece no
-    painel como se fosse o agente real. `AGENT_MODE=real` ainda não tem composição
-    própria (G4, ticket futuro): passar `agent_service` explicitamente é a única forma
-    de usar esse modo até lá; sem isso, `create_app` recusa subir (falha cedo, não na
-    primeira requisição a `/chat`).
+    painel como se fosse o agente real. `AGENT_MODE=real` só tem composição própria
+    (`interfaces.composition.build_composition`, G4) fora daqui: `create_app` continua
+    sem default para esse modo de propósito (falha cedo, não na primeira requisição a
+    `/chat`) — é `main.py` (H3, #34) quem monta a composição e passa `agent_service`,
+    `appointment_repo`, `handoff_repo`, `service_catalog` e `clock` já resolvidos daqui,
+    para o painel e o `/chat` lerem e escreverem no MESMO Postgres.
+
+    `on_shutdown` (H3, #34): fechado ao desligar o processo (`ConnectionPool.close()`
+    da composição real, por exemplo) — `None` quando não há recurso para liberar (modo
+    `scripted`, testes com `TestClient`).
     """
     resolved_settings = settings if settings is not None else Settings.from_env()
     resolved_appointment_repo = appointment_repo or InMemoryAppointmentRepository()
@@ -94,7 +101,11 @@ def create_app(
     )
     resolved_frontend_dir = frontend_build_dir or _DEFAULT_FRONTEND_BUILD_DIR
 
-    app = FastAPI(title="Barber House Demo — Painel", version="0.1.0")
+    app = FastAPI(
+        title="Barber House Demo — Painel",
+        version="0.1.0",
+        on_shutdown=[on_shutdown] if on_shutdown is not None else None,
+    )
 
     if resolved_settings.cors_allow_origins:
         app.add_middleware(
@@ -145,16 +156,17 @@ def _default_agent_service(
             clock=clock,
             calendar=calendar,
         )
-    # AGENT_MODE=real: a composição do agente de verdade (Claude + ToolRegistry +
-    # Postgres), `interfaces.composition.build_composition` (ticket G4, #6), hoje só é
-    # usada pela CLI (`interfaces/cli/flow.py`) — `main.py` (processo HTTP) ainda não a
-    # chama. Falha cedo e com mensagem clara em vez de deixar `/chat` quebrar só na
-    # primeira requisição — quem ligar `/chat` ao agente real deve passar
-    # `agent_service=` explicitamente a `create_app` (ver docstring de `create_app`),
-    # reaproveitando `build_composition` em vez de montar tudo de novo aqui.
+    # AGENT_MODE=real: `create_app` continua sem compor o agente real sozinho, de
+    # propósito (ver docstring da função) — quem faz isso é `main.py` (H3, #34), via
+    # `interfaces.composition.build_composition`, passando `agent_service=` (e os
+    # repositórios/catálogo/relógio Postgres) explicitamente. Chamar `create_app` em
+    # AGENT_MODE=real sem passar `agent_service` (ex.: um teste ou script que esqueceu)
+    # falha cedo e com mensagem clara, em vez de deixar `/chat` quebrar só na primeira
+    # requisição.
     raise ValueError(
         "AGENT_MODE=real exige compor o AgentService real (reaproveitando "
         "interfaces.composition.build_composition, ticket G4) e passá-lo a "
-        "create_app(agent_service=...); nenhum default existe para este modo no "
-        "processo HTTP (main.py)."
+        "create_app(agent_service=...); nenhum default existe para este modo. "
+        "main.py já faz isso automaticamente — só acontece aqui se você chamar "
+        "create_app() diretamente sem passar agent_service."
     )

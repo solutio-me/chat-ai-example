@@ -5,12 +5,21 @@ Postgres: todos falham antes de qualquer conexão."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 from psycopg_pool import PoolTimeout
 
+from barber_demo.application.events import AgentEvent, TokenEvent
 from barber_demo.infrastructure.config import Settings
 from barber_demo.interfaces import composition as composition_module
-from barber_demo.interfaces.composition import CompositionError, build_composition
+from barber_demo.interfaces.cli.identity import SessionIdentityStore
+from barber_demo.interfaces.composition import (
+    CompositionError,
+    RealChatAgentService,
+    build_composition,
+    build_http_agent_service,
+)
 
 _BASE_ENV = {
     "DATABASE_URL": "postgresql://user:pass@localhost:5432/db",
@@ -122,3 +131,52 @@ def test_an_unreachable_database_raises_a_clear_composition_error(
     assert "PoolTimeout" not in str(exc_info.value)
     assert "Traceback" not in str(exc_info.value)
     assert fake_pool.closed is True
+
+
+class _FakeAgentService:
+    """`AgentService`-like fake: só registra as chamadas, nunca fala com o modelo."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def respond(self, session_id: str, message: str) -> Iterator[AgentEvent]:
+        self.calls.append((session_id, message))
+        yield TokenEvent(text="ok")
+
+
+def test_real_chat_agent_service_remembers_identity_before_responding() -> None:
+    """H3 (#34): sem este passo, `customer_name` nunca seria preenchido fora de
+    `make flow` — `cancel_appointment`/`handoff_to_human` veriam sempre uma sessão
+    sem nome quando chamados pelo processo HTTP (ver `interfaces/cli/identity.py`)."""
+    agent_service = _FakeAgentService()
+    identity_store = SessionIdentityStore()
+    wrapped = RealChatAgentService(agent_service=agent_service, identity_store=identity_store)
+
+    events = list(wrapped.respond("sess-1", "My name is Alex Demo."))
+
+    assert identity_store.customer_name("sess-1") == "Alex Demo"
+    assert agent_service.calls == [("sess-1", "My name is Alex Demo.")]
+    assert events == [TokenEvent(text="ok")]
+
+
+def test_build_http_agent_service_reuses_the_compositions_identity_store() -> None:
+    """Nunca uma `SessionIdentityStore` nova: perderia o nome aprendido em turnos
+    anteriores da mesma sessão. `build_http_agent_service` só lê atributos de
+    `composition` (duck typing, como o resto do projeto) — um fake mínimo basta."""
+    agent_service = _FakeAgentService()
+    identity_store = SessionIdentityStore()
+    identity_store.remember("sess-1", "My name is Jamie Demo.")
+
+    class _FakeToolExecutor:
+        def __init__(self) -> None:
+            self.identity_store = identity_store
+
+    class _FakeComposition:
+        def __init__(self) -> None:
+            self.agent_service = agent_service
+            self.tool_executor = _FakeToolExecutor()
+
+    wrapped = build_http_agent_service(_FakeComposition())  # type: ignore[arg-type]
+
+    assert wrapped.identity_store is identity_store
+    assert wrapped.identity_store.customer_name("sess-1") == "Jamie Demo"

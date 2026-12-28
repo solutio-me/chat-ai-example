@@ -152,11 +152,11 @@ fi
 now_value="$(env_value NOW)"
 if [ -z "$now_value" ]; then
   fail "NOW definido" "sem relógio fixo, 'tomorrow afternoon' e a regra das 2h mudam a cada dia" \
-       "defina NOW=2026-01-15T10:00:00-03:00 (ISO 8601 com fuso) no $ENV_FILE"
+       "defina NOW=2026-06-18T13:00:00-07:00 (ISO 8601 com fuso) no $ENV_FILE"
 elif ! printf '%s' "$now_value" \
      | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:?[0-9]{2})$'; then
   fail "NOW definido com fuso" "NOW não é ISO 8601 com fuso explícito (o backend recusa NOW sem fuso)" \
-       "exemplo: NOW=2026-01-15T10:00:00-03:00"
+       "exemplo: NOW=2026-06-18T13:00:00-07:00"
 else
   ok "NOW definido com fuso" "$now_value"
 fi

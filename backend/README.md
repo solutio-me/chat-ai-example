@@ -136,11 +136,17 @@ com fallback de SPA — sem o build, a API sobe do mesmo jeito e só avisa no lo
   um terceiro valor tipo "configured" para quando a URL existe mas o Postgres não
   responde.
 
-## `/chat` e `session_id` (H2)
+## `/chat` e `session_id` (H2, H3)
 
 `barber_demo.interfaces.http.chat.build_chat_router()` monta `POST /chat` (SSE),
-ligado ao `ScriptedAgent` (`AGENT_MODE=scripted`) ou ao agente real (`AGENT_MODE=real`,
-G4). `session_id` é escolhido pelo próprio cliente e só precisa bater com
+ligado ao `ScriptedAgent` (`AGENT_MODE=scripted`) ou ao agente real (`AGENT_MODE=real`;
+`main.py` compõe via `interfaces.composition.build_composition`, G4, e embrulha o
+`AgentService` com o passo de identidade do CLI antes de cada turno, ticket H3). Em
+`AGENT_MODE=real`, configuração ausente ou inválida (`DATABASE_URL`,
+`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, banco fora do ar) aparece na SUBIDA do
+processo (mensagem clara no stderr, `exit 1`, nunca stack trace de `psycopg`/
+`anthropic`) — não existe um modo degradado que só falha no primeiro `/chat`.
+`session_id` é escolhido pelo próprio cliente e só precisa bater com
 `^[A-Za-z0-9_-]{1,64}$` (`docs/api-contract.md` §1.2) — aceita até 1 caractere.
 
 - **`session_id` é identificador de conversa, não credencial.** Não há login nem
@@ -151,11 +157,12 @@ G4). `session_id` é escolhido pelo próprio cliente e só precisa bater com
   (`contracts/fixtures/chat/*.request.json`, todos com `"session_id": "demo-session"`)
   ficam congelados como estão — endurecer a validação aqui quebraria o contrato (A0) e
   o Flutter já mesclado (F1, que gera `tab-xxxxxxxxxxxx`).
-- **Guarda obrigatória para quem compuser o agente real (G4, #6):** o agente não pode
-  tratar `session_id` como autorização. `cancel_appointment` só pode agir sobre
-  agendamentos da própria sessão (identidade resolvida pelo servidor, nunca por um
-  argumento que o modelo ou o cliente escolham), com um teste que prove que uma sessão
-  não cancela o agendamento de outra.
+- **Guarda que vale para o agente real (G4, #6; reforçada pelo H3 no caminho HTTP):**
+  o agente não pode tratar `session_id` como autorização. `cancel_appointment` só pode
+  agir sobre agendamentos da própria sessão (identidade resolvida pelo servidor, nunca
+  por um argumento que o modelo ou o cliente escolham); `tests/integration/postgres/
+  test_http_real_agent_composition.py` prova isso contra o Postgres de verdade também
+  quando o agente real é composto pelo processo HTTP, não só pelo CLI (`make flow`).
 
 ## Fora de escopo aqui (B0)
 
