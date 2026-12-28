@@ -6,8 +6,8 @@ ENV_FILE ?= .env
 
 .PHONY: backend-install backend-lint backend-typecheck backend-test backend-test-slow \
 	backend-models backend-migrate backend-seed backend-reset-demo \
-	backend-ingest backend-ask-kb backend-flow \
-	lint typecheck test models migrate seed reset-demo ingest ask-kb flow
+	backend-ingest backend-ask-kb backend-flow backend-evals \
+	lint typecheck test models migrate seed reset-demo ingest ask-kb flow evals
 
 backend-install: ## Instala todas as dependências do backend (uv sync --all-groups)
 	@command -v uv >/dev/null 2>&1 || { \
@@ -74,6 +74,20 @@ backend-flow: check-env ## Roda o fluxo de 5 mensagens da seção 3 contra o age
 	cd backend && uv run --env-file ../$(ENV_FILE) python -m barber_demo.interfaces.cli.flow
 
 flow: backend-flow ## Roda o fluxo da seção 3 contra o agente real e imprime a trajetória + estado final
+
+# Dono: ticket E1 (#27). Liga `python -m evals live` (evals/live.py) ao agente real:
+# mesmos requisitos do `flow` acima, MAIS a base de conhecimento ingerida (make
+# ingest). `evals/live.py` reseta o banco a cada caso (TRUNCATE): nunca contra
+# DATABASE_URL (que é, por convenção, o Postgres compartilhado do projeto) — é por
+# isso que EVAL_DATABASE_URL é uma variável SEPARADA, obrigatória e sem valor
+# padrão (revisão do Revisor Python): defina-a no seu .env (ou exporte antes de
+# `make evals`) com a URL de um banco isolado e descartável, nunca igual a
+# DATABASE_URL. Sem ela, `evals live` falha cedo com mensagem clara, não trunca
+# nada.
+backend-evals: check-env ## Roda os 10 casos de eval contra o agente real (requer EVAL_DATABASE_URL: banco isolado, nunca o compartilhado)
+	cd backend && uv run --env-file ../$(ENV_FILE) python -m evals live
+
+evals: backend-evals ## Roda os evals contra o agente real (passou/não passou, sem contagem)
 
 # `lint`/`typecheck`/`test` usam regra de dois-pontos duplos (`::`) de propósito: é o
 # único jeito do make deixar vários mk/*.mk (backend, frontend, infra) contribuírem
