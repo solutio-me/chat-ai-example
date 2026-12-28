@@ -30,4 +30,8 @@ final class ScriptedStaffRepository implements StaffRepository {
   @override
   Stream<List<AppointmentCard>> watchAppointments() =>
       _backend.watchAppointments();
+
+  /// The in-memory backend never drops: always live.
+  @override
+  Stream<StaffFeedStatus> watchStatus() => Stream.value(StaffFeedStatus.live);
 }

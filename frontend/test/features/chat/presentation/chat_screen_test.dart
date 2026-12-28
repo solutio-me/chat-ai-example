@@ -72,7 +72,7 @@ Future<void> pumpChat(
 /// Types [text] in the field and presses Enter.
 Future<void> typeAndEnter(WidgetTester tester, String text) async {
   await tester.enterText(input, text);
-  await tester.testTextInput.receiveAction(TextInputAction.send);
+  await tester.testTextInput.receiveAction(TextInputAction.unspecified);
   await tester.pump();
 }
 
@@ -126,7 +126,7 @@ void main() {
       );
 
       repo.reply.add(const DoneEvent());
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(
         bubbleText(tester, agent(1)),
         "On Saturdays we're open from 9 AM to 3 PM.",
@@ -157,7 +157,7 @@ void main() {
 
   group('ChatScreen input', () {
     testWidgets(
-      'disables the field and the button while a reply is in flight',
+      'keeps the field usable but blocks sending while a reply is in flight',
       (tester) async {
         final repo = ControlledChatRepository();
         await pumpChat(tester, repository: repo);
@@ -170,19 +170,44 @@ void main() {
 
         await tester.tap(sendButton);
         await tester.pump();
-        expect(fieldEnabled(tester), isFalse);
+        // The field stays enabled (see ChatComposer): the customer can type
+        // the next message, but neither the button nor Enter sends it.
+        expect(fieldEnabled(tester), isTrue);
         expect(sendEnabled(tester), isFalse);
-        expect(find.text('Waiting for the reply…'), findsOneWidget);
+        await typeAndEnter(tester, 'Are you there?');
+        expect(repo.sent, hasLength(1), reason: 'Enter is ignored while busy');
+        expect(
+          tester.widget<TextField>(input).controller!.text,
+          'Are you there?',
+          reason: 'the draft is kept',
+        );
 
         repo.reply
           ..add(const TypingEvent())
           ..add(const TokenEvent('Hi there!'))
           ..add(const DoneEvent());
         await tester.pumpAndSettle();
-        expect(fieldEnabled(tester), isTrue);
+        expect(sendEnabled(tester), isTrue);
         expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
       },
     );
+
+    testWidgets('submits on Enter without moving the focus away', (
+      tester,
+    ) async {
+      final repo = ControlledChatRepository();
+      await pumpChat(tester, repository: repo);
+
+      // `send` makes EditableText restart its text input connection on
+      // submit, which breaks the field on the web with semantics on.
+      expect(
+        tester.widget<TextField>(input).textInputAction,
+        TextInputAction.unspecified,
+      );
+      await typeAndEnter(tester, 'Hello');
+      expect(repo.sent, hasLength(1));
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+    });
 
     testWidgets('ignores Enter on a blank message', (tester) async {
       final repo = ControlledChatRepository();

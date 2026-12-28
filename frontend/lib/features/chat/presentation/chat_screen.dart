@@ -70,7 +70,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     ref.listen(chatControllerProvider.select((s) => s.isBusy), (was, busy) {
       if (was == true && !busy) {
-        // The field was disabled during the reply: give the focus back.
+        // Bring the focus back to the field when the reply ends, in case
+        // it moved (a click on the staff panel, the "Try again" button).
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             _focus.requestFocus();

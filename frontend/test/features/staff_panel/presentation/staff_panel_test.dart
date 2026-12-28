@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 final class FakeStaffRepository implements StaffRepository {
   final handoffs = StreamController<List<HandoffCard>>.broadcast();
   final appointments = StreamController<List<AppointmentCard>>.broadcast();
+  final status = StreamController<StaffFeedStatus>.broadcast();
 
   int handoffWatches = 0;
   int appointmentWatches = 0;
@@ -37,9 +38,13 @@ final class FakeStaffRepository implements StaffRepository {
     return appointments.stream;
   }
 
+  @override
+  Stream<StaffFeedStatus> watchStatus() => status.stream;
+
   Future<void> close() async {
     await handoffs.close();
     await appointments.close();
+    await status.close();
   }
 }
 
@@ -278,6 +283,31 @@ void main() {
       expect(newPill, findsOneWidget);
       await tester.pump(highlight);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('says inline when live updates drop, keeping the lists', (
+      tester,
+    ) async {
+      await pumpPanel(tester, repository);
+      repository.status.add(StaffFeedStatus.live);
+      await emit(
+        tester,
+        repository,
+        handoffs: [handoff()],
+        appointments: [booking()],
+      );
+      expect(byId(StaffPanelIds.feedReconnecting), findsNothing);
+
+      repository.status.add(StaffFeedStatus.reconnecting);
+      await tester.pumpAndSettle();
+      expect(byId(StaffPanelIds.feedReconnecting), findsOneWidget);
+      expect(find.text('Live updates paused. Reconnecting…'), findsOneWidget);
+      expect(byId(StaffPanelIds.handoffCard('ho_0001')), findsOneWidget);
+      expect(byId(StaffPanelIds.appointmentCard('apt_0001')), findsOneWidget);
+
+      repository.status.add(StaffFeedStatus.live);
+      await tester.pumpAndSettle();
+      expect(byId(StaffPanelIds.feedReconnecting), findsNothing);
     });
 
     testWidgets('retries the handoffs after an error', (tester) async {
