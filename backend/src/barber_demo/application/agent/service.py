@@ -296,18 +296,31 @@ class AgentService:
         confirmação real. Em vez de inventar uma chamada de `book_appointment` com
         dados extraídos do texto do modelo (frágil: hora/serviço mal interpretados
         criariam uma reserva diferente da que o cliente pediu — pior que não reservar),
-        a guarda troca a resposta por um texto honesto que não afirma a reserva,
-        convidando o cliente a repetir o pedido — nunca mostra uma reserva que não
-        existe. `response.text` trocado aqui também é o que entra no histórico da
-        conversa (`_finish_turn` grava depois desta chamada), então o próprio modelo
-        não "lembra" de ter reservado num turno seguinte.
+        a guarda troca a resposta por um texto NEUTRO, que nem afirma nem nega uma
+        reserva — convida o cliente a confirmar o pedido de novo. `response.text`
+        trocado aqui também é o que entra no histórico da conversa (`_finish_turn`
+        grava depois desta chamada), então o próprio modelo não "lembra" de ter
+        reservado num turno seguinte.
 
-        Limite aceito, documentado em vez de resolvido (fora do escopo do #41): não dá
-        para distinguir uma confirmação falsa de um turno seguinte, sem nova chamada de
-        ferramenta, que apenas relembra uma reserva JÁ feita de verdade em turno
-        anterior (ex.: cliente pergunta "pode confirmar meu horário?" depois de reservar).
-        O roteiro fixo de 5-6 mensagens da demo nunca pede essa reconfirmação, então não
-        é um caso observado; um uso livre do agente poderia expor isso."""
+        Limite aceito, documentado em vez de resolvido (revisão do Revisor Python,
+        #41): não dá para distinguir uma confirmação falsa (nenhuma reserva existe)
+        de um turno seguinte que apenas relembra uma reserva JÁ feita de verdade em
+        turno anterior sem nova chamada de ferramenta (ex.: cliente pergunta "pode
+        confirmar meu horário?" depois de já ter reservado) — checar isso de verdade
+        exigiria dar a `AgentService` acesso a `list_for_customer`/`AppointmentOwnership`
+        (um novo port, fora do escopo estreito deste ticket). Por isso o texto de
+        troca é deliberadamente NEUTRO (nem "não consegui confirmar", que seria falso
+        se já existe reserva, nem a confirmação original, que seria falsa se não
+        existe): convida a repetir o pedido sem afirmar nada sobre o estado da
+        reserva. O roteiro fixo de 5-6 mensagens da demo nunca pede essa
+        reconfirmação, então o caso de uma reserva genuína anterior não é observado
+        aqui; um uso livre do agente poderia expor isso.
+
+        Nit também registrado na revisão: a janela de negação (15 caracteres) não
+        cobre uma frase como "I am not able to say you are booked yet." (a negação
+        fica mais longe do trecho casado) — aceitável, o pior caso é essa frase (que
+        já nega a reserva) ser trocada pelo mesmo texto neutro, sem afirmar nada de
+        errado."""
         if booked_this_turn or not _claims_a_confirmed_booking(response.text):
             return response
         _logger.warning(
@@ -317,8 +330,8 @@ class AgentService:
         return replace(
             response,
             text=(
-                "Sorry, I wasn't able to confirm that booking just now — could you "
-                "tell me the service and time again so I can book it properly?"
+                "Let's make sure that's set up correctly — could you tell me the "
+                "service and time you'd like, so I can confirm it for you?"
             ),
         )
 
