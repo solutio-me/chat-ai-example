@@ -354,6 +354,14 @@ void main() {
             reason: text,
           );
         }
+        expect(
+          find.descendant(of: card, matching: find.text('Alex Demo')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.textContaining('apt_0001')),
+          findsNothing,
+        );
         expect(bubbleText(tester, agent(3)), contains("You're booked, Alex!"));
 
         await typeAndEnter(tester, 'Last time was bad. I want a refund.');

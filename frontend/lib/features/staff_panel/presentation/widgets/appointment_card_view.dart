@@ -44,7 +44,6 @@ class AppointmentCardView extends StatelessWidget {
     final minutes = appointment.duration.inMinutes;
     final label = [
       if (fresh) 'New booking.',
-      'Booking ${appointment.confirmationId}.',
       'Customer: ${appointment.customerName}.',
       'Service: ${appointment.service}, $minutes minutes.',
       'When: $when.',
@@ -108,13 +107,6 @@ class AppointmentCardView extends StatelessWidget {
                       when,
                       style: textTheme.bodyLarge?.copyWith(
                         fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      appointment.confirmationId,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: AppPalette.inkMuted,
                       ),
                     ),
                   ],
