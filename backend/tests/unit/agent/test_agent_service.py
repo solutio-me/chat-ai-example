@@ -727,3 +727,119 @@ def test_handoff_card_is_extracted_from_the_nested_handoff_key() -> None:
         "created_at": "2026-06-18T13:00:05-07:00",
         "status": "queued",
     }
+
+
+def test_confirmation_text_without_a_successful_booking_is_replaced() -> None:
+    """Ticket #41: achado ao vivo (QA, #11) — o modelo respondeu "Perfect! You're
+    booked for a haircut on Friday, June 19 at 3:00 PM." sem chamar `book_appointment`
+    nenhuma vez neste turno (turno de ~0,8s, compatível com zero chamadas de
+    ferramenta). Nem o cartão nem a linha em `appointments` existiam — reserva
+    fantasma. A guarda troca o texto por algo honesto, sem afirmar a reserva."""
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(
+                text="Perfect! You're booked for a haircut on Friday, June 19 at 3:00 PM."
+            )
+        ]
+    )
+    tool_executor = RecordingToolExecutor()
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "3 pm, please. My name is Alex Demo."))
+
+    assert not any(isinstance(event, AppointmentEvent | ToolEvent) for event in events)
+    assert tool_executor.calls == []
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert "booked" not in token.text.lower()
+    assert "confirmed" not in token.text.lower()
+    assert isinstance(events[-1], DoneEvent)
+
+
+def test_confirmation_text_is_kept_when_booking_actually_succeeded() -> None:
+    """A guarda não deve interferir no caminho feliz: `book_appointment` teve
+    sucesso neste turno, então o texto de confirmação do modelo é preservado
+    como está."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="book_appointment",
+        arguments={"service": "haircut", "start_at": "2026-06-19T15:00:00-07:00"},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(
+                text="Perfect! You're booked for a haircut on Friday, June 19 at 3:00 PM."
+            ),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={
+            "book_appointment": ToolResult(
+                ok=True,
+                data={
+                    "confirmation": {
+                        "confirmation_id": "conf-1",
+                        "customer_name": "Alex Demo",
+                        "service": "haircut",
+                        "start_at": "2026-06-19T15:00:00-07:00",
+                        "end_at": "2026-06-19T15:30:00-07:00",
+                        "price_usd": "35.00",
+                        "status": "booked",
+                    }
+                },
+            )
+        }
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "3 pm, please. My name is Alex Demo."))
+
+    appointment_events = [event for event in events if isinstance(event, AppointmentEvent)]
+    assert len(appointment_events) == 1
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert token.text == "Perfect! You're booked for a haircut on Friday, June 19 at 3:00 PM."
+
+
+def test_confirmation_text_without_booking_is_replaced_even_after_an_unrelated_tool_call() -> None:
+    """A guarda não é só `iterations == 0`: o modelo pode ter chamado outra
+    ferramenta (ex.: `get_free_slots`) e mesmo assim afirmar uma reserva em texto
+    sem `book_appointment` ter tido sucesso neste turno — também deve ser
+    substituída."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="get_free_slots",
+        arguments={"date": "2026-06-19", "service": "haircut"},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(
+                text="Great, you're booked for a haircut on Friday, June 19 at 3:00 PM."
+            ),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"get_free_slots": ToolResult(ok=True, data={"slots": ["15:00"]})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "3 pm, please. My name is Alex Demo."))
+
+    assert not any(isinstance(event, AppointmentEvent) for event in events)
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert "booked" not in token.text.lower()
+
+
+def test_booking_policy_question_does_not_trigger_the_guard() -> None:
+    """Pergunta sobre o processo de reserva (sem afirmar uma reserva concluída)
+    não deve disparar a guarda — só frases de confirmação explícita contam."""
+    llm = ScriptedLlmClient(
+        [LlmResponse(text="Sure, I can check available times — what day works for you?")]
+    )
+    tool_executor = RecordingToolExecutor()
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Can I book a haircut for tomorrow?"))
+
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert token.text == "Sure, I can check available times — what day works for you?"

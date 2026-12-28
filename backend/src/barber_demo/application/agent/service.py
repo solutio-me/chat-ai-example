@@ -18,7 +18,7 @@ import json
 import logging
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from barber_demo.application.agent.prompts import build_system_prompt
 from barber_demo.application.events import (
@@ -65,6 +65,30 @@ caso, segue com o que tiver)."""
 # para reembolso/reclamação é `handoff_to_human` (ver docstring de `prompts.py`).
 _APPOINTMENT_TOOLS = frozenset({"book_appointment", "cancel_appointment"})
 _HANDOFF_TOOL = "handoff_to_human"
+_BOOKING_TOOL = "book_appointment"
+
+_BOOKING_CONFIRMATION_PHRASES: tuple[str, ...] = (
+    "you're booked",
+    "you are booked",
+    "you've been booked",
+    "you have been booked",
+    "booking confirmed",
+    "your booking is confirmed",
+    "your appointment is confirmed",
+    "i've booked you",
+    "i have booked you",
+    "i booked you",
+)
+"""Ticket #41: achado ao vivo — o modelo às vezes afirma uma reserva em texto
+("Perfect! You're booked for a haircut on Friday, June 19 at 3:00 PM.") sem ter
+chamado `book_appointment` com sucesso neste turno (turno de ~0,8s, compatível com
+nenhuma chamada de ferramenta — o mesmo padrão do achado do reembolso no #39). Só
+frases de CONFIRMAÇÃO explícita, nunca uma pergunta ("Would you like me to book
+you...?") nem a palavra solta "book" — lição do #39: reforçar demais ou casar
+palavra solta vaza para casos que não deveriam disparar a guarda."""
+
+_BOOKING_CLAIM_NEGATION_MARKERS: tuple[str, ...] = ("not ", "n't ", "no ", "never ", "unable to ")
+_BOOKING_CLAIM_NEGATION_WINDOW_CHARS = 15
 
 _REFUND_SAFETY_NET_SUMMARY_MAX_CHARS = 500
 """Mesmo teto informal usado em `interfaces/cli/tool_executor.py`
@@ -139,6 +163,7 @@ class AgentService:
         messages: list[LlmMessage] = [*history, user_message]
         iterations = 0
         empty_text_retries = 0
+        booked_this_turn = False
 
         while True:
             try:
@@ -161,6 +186,9 @@ class AgentService:
                     continue
                 if iterations == 0 and mentions_a_refund(message):
                     yield from self._ensure_refund_handoff(session_id, message)
+                response = self._guard_against_phantom_booking(
+                    session_id, response, booked_this_turn
+                )
                 yield from self._finish_turn(session_id, response)
                 _log_turn_done(session_id, iterations, turn_started_at)
                 return
@@ -209,6 +237,8 @@ class AgentService:
                     },
                 )
                 yield ToolEvent(name=call.name, status="ok" if result.ok else "error")
+                if call.name == _BOOKING_TOOL and result.ok:
+                    booked_this_turn = True
                 domain_event = _tool_result_to_domain_event(call.name, result)
                 if domain_event is not None:
                     yield domain_event
@@ -257,6 +287,41 @@ class AgentService:
         if domain_event is not None:
             yield domain_event
 
+    def _guard_against_phantom_booking(
+        self, session_id: str, response: LlmResponse, booked_this_turn: bool
+    ) -> LlmResponse:
+        """Guarda determinística (#41): o modelo às vezes afirma uma reserva confirmada
+        em texto sem `book_appointment` ter tido sucesso neste turno — nem o cartão
+        `AppointmentEvent` nem a linha em `appointments` existem, mas o cliente lê uma
+        confirmação real. Em vez de inventar uma chamada de `book_appointment` com
+        dados extraídos do texto do modelo (frágil: hora/serviço mal interpretados
+        criariam uma reserva diferente da que o cliente pediu — pior que não reservar),
+        a guarda troca a resposta por um texto honesto que não afirma a reserva,
+        convidando o cliente a repetir o pedido — nunca mostra uma reserva que não
+        existe. `response.text` trocado aqui também é o que entra no histórico da
+        conversa (`_finish_turn` grava depois desta chamada), então o próprio modelo
+        não "lembra" de ter reservado num turno seguinte.
+
+        Limite aceito, documentado em vez de resolvido (fora do escopo do #41): não dá
+        para distinguir uma confirmação falsa de um turno seguinte, sem nova chamada de
+        ferramenta, que apenas relembra uma reserva JÁ feita de verdade em turno
+        anterior (ex.: cliente pergunta "pode confirmar meu horário?" depois de reservar).
+        O roteiro fixo de 5-6 mensagens da demo nunca pede essa reconfirmação, então não
+        é um caso observado; um uso livre do agente poderia expor isso."""
+        if booked_this_turn or not _claims_a_confirmed_booking(response.text):
+            return response
+        _logger.warning(
+            "agent.phantom_booking_claim_suppressed",
+            extra={"fields": {"session_id": session_id}},
+        )
+        return replace(
+            response,
+            text=(
+                "Sorry, I wasn't able to confirm that booking just now — could you "
+                "tell me the service and time again so I can book it properly?"
+            ),
+        )
+
     def _finish_turn(self, session_id: str, response: LlmResponse) -> Iterator[AgentEvent]:
         self.conversation_store.append(
             session_id, LlmMessage(role="assistant", content=response.text)
@@ -270,6 +335,19 @@ class AgentService:
         if not results:
             return None
         return _format_retrieval_context(results)
+
+
+def _claims_a_confirmed_booking(text: str) -> bool:
+    lowered = text.lower()
+    for phrase in _BOOKING_CONFIRMATION_PHRASES:
+        index = lowered.find(phrase)
+        if index == -1:
+            continue
+        preceding = lowered[max(0, index - _BOOKING_CLAIM_NEGATION_WINDOW_CHARS) : index]
+        if any(marker in preceding for marker in _BOOKING_CLAIM_NEGATION_MARKERS):
+            continue
+        return True
+    return False
 
 
 def _format_retrieval_context(results: Sequence[RetrievalResult]) -> str:
