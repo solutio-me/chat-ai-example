@@ -15,11 +15,16 @@ ele vazaria resumo/contexto de uma conversa para o pedido de outra pessoa.
 (`session_id`/`customer_name` vazios, resumo vazio ou curto demais) volta como
 `HandOffToHumanResult(ok=False, error=...)`, não como exceção — mesmo padrão adotado
 em B1 para erro de entrada do usuário/modelo.
+
+`id_generator` é injetável (ticket H2, #7) pelo mesmo motivo do `BookAppointment` (B1):
+o `ScriptedAgent` precisa de "mesma entrada, mesma saída" (ids sequenciais, não UUID
+aleatório) para bater byte a byte com os fixtures golden de `contracts/fixtures/chat/`.
+Default preserva o comportamento anterior (uuid4) para quem não passar nada.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -28,6 +33,11 @@ from barber_demo.application.events import HandoffEvent
 from barber_demo.application.ports import Clock, EventPublisher, HandoffRepository
 from barber_demo.domain.exceptions import InvalidHandoffError
 from barber_demo.domain.handoff import Handoff, HandoffReason, HandoffStatus
+
+
+def _random_handoff_id() -> str:
+    return f"ho_{uuid4().hex[:8]}"
+
 
 # O contrato A0 (`docs/api-contract.md` §3.2) só conhece o status `"queued"` para o
 # `HandoffCard` — o domínio (B0) usa `open`/`resolved` para a regra de duplicata (B2),
@@ -93,10 +103,12 @@ class HandOffToHuman:
         repository: HandoffRepository,
         publisher: EventPublisher,
         clock: Clock,
+        id_generator: Callable[[], str] = _random_handoff_id,
     ) -> None:
         self._repository = repository
         self._publisher = publisher
         self._clock = clock
+        self._id_generator = id_generator
 
     def execute(
         self,
@@ -118,7 +130,7 @@ class HandOffToHuman:
 
         try:
             handoff = Handoff(
-                id=f"ho_{uuid4().hex[:8]}",
+                id=self._id_generator(),
                 session_id=session_id,
                 customer_name=customer_name,
                 reason=_normalize_reason(reason),
