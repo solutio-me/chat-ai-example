@@ -61,6 +61,24 @@ def test_accepts_a_database_name_with_the_disposable_marker(
     assert _database_url() == "postgresql://demo:x@127.0.0.1:15450/barber_house_test"
 
 
+def test_accepts_a_query_string_after_the_disposable_database_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pedido da revisão (Revisor Python, nit não bloqueante): `?sslmode=...` depois
+    do nome do banco não pode quebrar a extração via `urlsplit` — `path` nunca inclui
+    a query string, então `barber_house_test?sslmode=require` ainda termina
+    corretamente em `_test` aos olhos da guarda."""
+    monkeypatch.setenv(
+        TEST_DATABASE_URL_ENV_VAR,
+        "postgresql://demo:x@127.0.0.1:15450/barber_house_test?sslmode=require",
+    )
+
+    assert (
+        _database_url()
+        == "postgresql://demo:x@127.0.0.1:15450/barber_house_test?sslmode=require"
+    )
+
+
 def test_db_pool_fixture_never_opens_a_connection_without_test_database_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

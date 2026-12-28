@@ -17,6 +17,12 @@ o marcador `_DISPOSABLE_DB_SUFFIX` (abaixo) — nunca pode ser `barber_house` ne
 qualquer outro nome sem esse marcador — mesmo que a variável esteja definida: uma
 segunda trava, documentada em README.md/CLAUDE.md, para quem apontar a variável certa
 para o banco errado por engano.
+
+Limite conhecido (nit da revisão, Revisor Python, E1/T1 #33): a trava confere só o
+NOME do banco na URL, nunca host nem porta — um nome terminado em `_test` em QUALQUER
+servidor passa. A proteção real contra o Postgres compartilhado é o nome do banco, não
+o endereço do servidor (que pode, de propósito, ser o mesmo servidor compartilhado,
+com um banco diferente dentro — ver #32 D3, "banco por worktree").
 """
 
 from __future__ import annotations
