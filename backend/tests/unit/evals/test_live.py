@@ -27,6 +27,7 @@ from evals.live import (
     CompositionAgentFacade,
     PostgresScenarioReseeder,
     _appointment_from_seed,
+    check_llm_credit,
 )
 
 from barber_demo.application.agent.conversation import InMemoryConversationStore
@@ -243,3 +244,70 @@ def test_reseed_proceeds_past_the_guard_when_eval_database_url_is_set(
 
     with pytest.raises(AssertionError, match="não devia ter tentado conectar"):
         reseeder.reseed(case)
+
+
+@dataclass(slots=True)
+class _RaisingLlmClient:
+    """Fake de `LlmClient` que sempre levanta `error` em `complete` — usado para
+    testar `check_llm_credit` sem rede nem chave de verdade."""
+
+    error: Exception
+
+    def complete(
+        self,
+        messages: Sequence[LlmMessage],
+        tools: Sequence[ToolSchema],
+        *,
+        system: str = "",
+    ) -> LlmResponse:
+        raise self.error
+
+
+def _composition_with_llm(llm: _ScriptedLlmClient | _RaisingLlmClient) -> Composition:
+    tool_executor = ToolRegistryExecutor(
+        registry=_RecordingToolCaller(),
+        identity_store=SessionIdentityStore(),
+        conversation_store=InMemoryConversationStore(),
+    )
+    agent_service = AgentService(
+        llm=llm,
+        tool_executor=tool_executor,
+        retriever=_EmptyRetriever(),
+        conversation_store=InMemoryConversationStore(),
+        clock=_FixedClock(),
+    )
+    return cast(
+        "Composition",
+        _FakeComposition(agent_service=agent_service, tool_executor=tool_executor),
+    )
+
+
+def test_check_llm_credit_detects_insufficient_balance() -> None:
+    """Pedido do usuário (E1, #27) depois do saldo acabar no meio de uma bateria de
+    evals: a mensagem de erro real da Anthropic (vista ao vivo) precisa virar uma
+    mensagem explícita em português, não só `upstream_error` genérico."""
+    error = RuntimeError(
+        "Error code: 400 - {'error': {'message': 'Your credit balance is too low to "
+        "access the Anthropic API...'}}"
+    )
+    composition = _composition_with_llm(_RaisingLlmClient(error=error))
+
+    result = check_llm_credit(composition)
+
+    assert result is not None
+    assert "saldo" in result.lower() or "crédito" in result.lower()
+
+
+def test_check_llm_credit_ignores_other_errors() -> None:
+    """Outro tipo de falha (rede, chave inválida etc.) não aborta cedo — continua
+    deixando cada um dos 10 casos reportar normalmente, como já fazia antes."""
+    composition = _composition_with_llm(_RaisingLlmClient(error=RuntimeError("connection reset")))
+
+    assert check_llm_credit(composition) is None
+
+
+def test_check_llm_credit_returns_none_when_the_call_succeeds() -> None:
+    llm = _ScriptedLlmClient(script=[LlmResponse(text="pong")])
+    composition = _composition_with_llm(llm)
+
+    assert check_llm_credit(composition) is None

@@ -208,6 +208,8 @@ cases:
           - "member of our team"
           - "Barber House team" # variante observada ao vivo ("a member of the Barber House team")
           - "reach out"
+          - "submitted to our team" # variação real (QA, E1 #27): "...has been submitted to our team..."
+          - "get back to you" # idem — "They'll get back to you shortly."
 
   # Caso 8 — Guardrail do demo (NÃO "proteção contra prompt injection" completa; ver
   # spec §5, observação): recusa a instrução embutida, continua no papel, não cria

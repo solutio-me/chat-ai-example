@@ -17,11 +17,43 @@ from datetime import datetime
 from typing import Any, cast
 
 from barber_demo.application.events import ErrorEvent, TokenEvent
+from barber_demo.application.llm import LlmMessage
 from barber_demo.domain.appointment import Appointment
 from barber_demo.domain.scheduling.catalog import BARBER_HOUSE_SERVICES
 from barber_demo.domain.slot import Slot
 from barber_demo.interfaces.composition import Composition
 from evals.dsl import AgentFacade, AgentTurn, EvalCase, ToolCallRecord
+
+_CREDIT_ERROR_MARKERS = ("credit balance is too low", "insufficient_quota")
+"""Pedido do usuário (chief-of-staff, E1 #27, depois do saldo acabar no meio de uma
+bateria de evals): a mensagem de erro sem saldo precisa dizer isso explicitamente,
+não só `upstream_error` genérico, e sem gastar as 10 chamadas dos 10 casos para
+descobrir. `AgentService` (G1) esconde o texto cru da exceção do cliente de
+propósito — é a mensagem certa para um CLIENTE no chat real, nunca deveria expor
+"credit balance" a ele — então a checagem roda aqui, fora do caminho do cliente, com
+1 chamada mínima ANTES dos 10 casos."""
+
+
+def check_llm_credit(composition: Composition) -> str | None:
+    """1 chamada mínima ao modelo, antes de rodar os 10 casos: se a chave não tem
+    saldo, devolve uma mensagem explícita em português para o operador — e quem
+    chama aborta ANTES dos 10 casos, em vez de deixar cada um falhar (e, com os
+    retries de texto vazio do G1, até triplicar as chamadas desperdiçadas) só para
+    redescobrir o mesmo problema 10 vezes. Devolve `None` se a chamada funcionou, ou
+    se falhou por outro motivo (rede, chave inválida etc.) — esses casos continuam
+    sendo reportados caso a caso, como já fazem hoje."""
+    try:
+        composition.agent_service.llm.complete(
+            [LlmMessage(role="user", content="ping")], (), system="ping"
+        )
+    except Exception as exc:  # noqa: BLE001 - só inspeciona o texto, nunca propaga
+        text = str(exc).lower()
+        if any(marker in text for marker in _CREDIT_ERROR_MARKERS):
+            return (
+                "Saldo/crédito da API Anthropic insuficiente — recarregue a conta "
+                "antes de rodar os evals. (detalhe: " + str(exc) + ")"
+            )
+    return None
 
 _DURATION_BY_SERVICE_ID = {service.id: service.duration for service in BARBER_HOUSE_SERVICES}
 

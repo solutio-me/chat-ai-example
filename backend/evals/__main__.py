@@ -21,7 +21,7 @@ import sys
 import time
 
 from evals.fakes import build_all_passing_facade, build_one_failing_facade
-from evals.live import EVAL_DATABASE_URL_ENV_VAR, build_live_facade_and_reseeder
+from evals.live import EVAL_DATABASE_URL_ENV_VAR, build_live_facade_and_reseeder, check_llm_credit
 from evals.loader import load_cases
 from evals.runner import run_and_report
 
@@ -68,6 +68,15 @@ def _run_live() -> int:
         return 1
 
     try:
+        # Pedido do usuário depois do saldo acabar no meio de uma bateria de evals
+        # (E1, #27): 1 chamada mínima ANTES dos 10 casos, para nunca gastar as 10
+        # (até o triplo, com os retries de texto vazio) só para redescobrir, caso a
+        # caso, que a chave não tem saldo.
+        credit_error = check_llm_credit(composition)
+        if credit_error is not None:
+            print(credit_error, file=sys.stderr)
+            return 3
+
         cases = load_cases()
         facade, reseeder = build_live_facade_and_reseeder(composition)
         started_at = time.perf_counter()
