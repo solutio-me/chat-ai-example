@@ -5,7 +5,7 @@
 ENV_FILE ?= .env
 
 .PHONY: backend-install backend-lint backend-typecheck backend-test backend-test-slow \
-	backend-models backend-migrate backend-seed backend-reset-demo \
+	backend-models backend-migrate backend-seed backend-reset-demo demo-scripted \
 	backend-ingest backend-ask-kb backend-flow backend-evals \
 	lint typecheck test models migrate seed reset-demo ingest ask-kb flow evals
 
@@ -27,6 +27,13 @@ backend-typecheck: ## Checagem de tipos do backend (mypy --strict)
 
 backend-test: ## Testes do backend (pytest, sem os lentos — ver backend-test-slow)
 	cd backend && uv run pytest
+
+# Dono: ticket H2 (#7). AGENT_MODE=scripted explícito na linha de comando (nunca do
+# .env local do operador): sobe `/chat` com o `ScriptedAgent`, sem LLM, sem chave, sem
+# Postgres — "destrava o frontend sem esperar o agente real" (critério de aceite do
+# ticket). Nenhum segredo chega perto deste alvo de propósito.
+demo-scripted: ## Sobe a API em AGENT_MODE=scripted (sem LLM, sem chave, sem Postgres)
+	cd backend && AGENT_MODE=scripted uv run uvicorn barber_demo.interfaces.http.main:app --port 8000
 
 # Alvos de banco (B3, dono: infrastructure/postgres/ e backend/migrations/).
 # Todos dependem de check-env (mk/infra.mk, D1): falham cedo e com mensagem clara se

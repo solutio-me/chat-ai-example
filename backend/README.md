@@ -136,6 +136,27 @@ com fallback de SPA — sem o build, a API sobe do mesmo jeito e só avisa no lo
   um terceiro valor tipo "configured" para quando a URL existe mas o Postgres não
   responde.
 
+## `/chat` e `session_id` (H2)
+
+`barber_demo.interfaces.http.chat.build_chat_router()` monta `POST /chat` (SSE),
+ligado ao `ScriptedAgent` (`AGENT_MODE=scripted`) ou ao agente real (`AGENT_MODE=real`,
+G4). `session_id` é escolhido pelo próprio cliente e só precisa bater com
+`^[A-Za-z0-9_-]{1,64}$` (`docs/api-contract.md` §1.2) — aceita até 1 caractere.
+
+- **`session_id` é identificador de conversa, não credencial.** Não há login nem
+  verificação de posse: qualquer cliente que souber ou adivinhar o `session_id` de
+  outra pessoa continua a conversa dela. Decisão registrada (revisão do #7, confirmada
+  pelo PM): aceitável só para esta demo local, com dados 100% inventados, um operador.
+  **Nunca publicar em host público sem autenticação.** O regex e os fixtures golden
+  (`contracts/fixtures/chat/*.request.json`, todos com `"session_id": "demo-session"`)
+  ficam congelados como estão — endurecer a validação aqui quebraria o contrato (A0) e
+  o Flutter já mesclado (F1, que gera `tab-xxxxxxxxxxxx`).
+- **Guarda obrigatória para quem compuser o agente real (G4, #6):** o agente não pode
+  tratar `session_id` como autorização. `cancel_appointment` só pode agir sobre
+  agendamentos da própria sessão (identidade resolvida pelo servidor, nunca por um
+  argumento que o modelo ou o cliente escolham), com um teste que prove que uma sessão
+  não cancela o agendamento de outra.
+
 ## Fora de escopo aqui (B0)
 
 Casos de uso, adaptadores, API e agente — isso é dos tickets da Onda 1 em diante

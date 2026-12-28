@@ -1,9 +1,10 @@
-"""Fábrica `create_app`: monta a API FastAPI do painel da equipe (H1) — rotas, barramento
-de eventos, CORS de desenvolvimento, tratadores de erro e o frontend estático.
+"""Fábrica `create_app`: monta a API FastAPI do painel da equipe (H1) e do chat (H2) —
+rotas, barramento de eventos, CORS de desenvolvimento, tratadores de erro e o frontend
+estático.
 
-Tudo entra por parâmetro (repositórios, catálogo, relógio, barramento, settings), com
-defaults em memória: trocar por Postgres de verdade (B3) é passar outro argumento, sem
-mudar nenhuma rota. `/chat` (H2) é fora de escopo deste módulo.
+Tudo entra por parâmetro (repositórios, catálogo, relógio, barramento, settings,
+agente), com defaults em memória: trocar por Postgres de verdade (B3) ou pelo agente
+real (G4) é passar outro argumento, sem mudar nenhuma rota.
 
 Os defaults em memória são os adaptadores CANÔNICOS de B1/B2 (`infrastructure.scheduling`,
 `infrastructure.handoff_repository`), não uma cópia própria do H1: nasceu uma antes
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +28,7 @@ from barber_demo.application.ports import (
     HandoffRepository,
     ServiceCatalog,
 )
+from barber_demo.domain.scheduling.business_calendar import BusinessCalendar
 from barber_demo.infrastructure.config import Settings
 from barber_demo.infrastructure.events.in_process_bus import InProcessEventBus
 from barber_demo.infrastructure.handoff_repository import InMemoryHandoffRepository
@@ -35,9 +38,11 @@ from barber_demo.infrastructure.scheduling.in_memory_appointment_repository impo
 from barber_demo.infrastructure.scheduling.in_memory_service_catalog import (
     InMemoryServiceCatalog,
 )
+from barber_demo.interfaces.http.chat import AgentServiceLike, build_chat_router
 from barber_demo.interfaces.http.default_clock import SettingsClock
 from barber_demo.interfaces.http.errors import register_error_handlers
 from barber_demo.interfaces.http.routes import build_panel_router
+from barber_demo.interfaces.http.scripted_agent import ScriptedAgent
 from barber_demo.interfaces.http.static import mount_frontend
 
 _DEFAULT_FRONTEND_BUILD_DIR = (
@@ -53,6 +58,7 @@ def create_app(
     service_catalog: ServiceCatalog | None = None,
     event_bus: InProcessEventBus | None = None,
     clock: Clock | None = None,
+    agent_service: AgentServiceLike | None = None,
     frontend_build_dir: Path | None = None,
     db_ping: Callable[[], bool] | None = None,
 ) -> FastAPI:
@@ -64,6 +70,14 @@ def create_app(
     #22). Sem ele, `db` reflete só se `DATABASE_URL` foi configurada, não se o Postgres
     responde — quem compuser a app com um `ConnectionPool` de verdade (D2/G4) deve
     passar algo como `lambda: pool.check() is None`.
+
+    `agent_service` (H2, #7): o que liga `/chat` ao agente. Sem ele, `AGENT_MODE=scripted`
+    sobe um `ScriptedAgent` (deste ticket) sobre as MESMAS instâncias de repositório/
+    catálogo/relógio já resolvidas acima — o agendamento/handoff que ele cria aparece no
+    painel como se fosse o agente real. `AGENT_MODE=real` ainda não tem composição
+    própria (G4, ticket futuro): passar `agent_service` explicitamente é a única forma
+    de usar esse modo até lá; sem isso, `create_app` recusa subir (falha cedo, não na
+    primeira requisição a `/chat`).
     """
     resolved_settings = settings if settings is not None else Settings.from_env()
     resolved_appointment_repo = appointment_repo or InMemoryAppointmentRepository()
@@ -71,6 +85,13 @@ def create_app(
     resolved_service_catalog = service_catalog or InMemoryServiceCatalog()
     resolved_event_bus = event_bus or InProcessEventBus()
     resolved_clock = clock or SettingsClock(resolved_settings)
+    resolved_agent_service = agent_service or _default_agent_service(
+        resolved_settings,
+        appointment_repo=resolved_appointment_repo,
+        handoff_repo=resolved_handoff_repo,
+        service_catalog=resolved_service_catalog,
+        clock=resolved_clock,
+    )
     resolved_frontend_dir = frontend_build_dir or _DEFAULT_FRONTEND_BUILD_DIR
 
     app = FastAPI(title="Barber House Demo — Painel", version="0.1.0")
@@ -97,8 +118,43 @@ def create_app(
             db_ping=db_ping,
         )
     )
+    app.include_router(
+        build_chat_router(agent_service=resolved_agent_service, event_bus=resolved_event_bus)
+    )
 
     # Catch-all de SPA: sempre por último, senão intercepta as rotas da API acima.
     mount_frontend(app, resolved_frontend_dir)
 
     return app
+
+
+def _default_agent_service(
+    settings: Settings,
+    *,
+    appointment_repo: AppointmentRepository,
+    handoff_repo: HandoffRepository,
+    service_catalog: ServiceCatalog,
+    clock: Clock,
+) -> AgentServiceLike:
+    if settings.agent_mode == "scripted":
+        calendar = BusinessCalendar(tz=ZoneInfo(settings.business_tz))
+        return ScriptedAgent(
+            appointment_repo=appointment_repo,
+            handoff_repo=handoff_repo,
+            service_catalog=service_catalog,
+            clock=clock,
+            calendar=calendar,
+        )
+    # AGENT_MODE=real: a composição do agente de verdade (Claude + ToolRegistry +
+    # Postgres), `interfaces.composition.build_composition` (ticket G4, #6), hoje só é
+    # usada pela CLI (`interfaces/cli/flow.py`) — `main.py` (processo HTTP) ainda não a
+    # chama. Falha cedo e com mensagem clara em vez de deixar `/chat` quebrar só na
+    # primeira requisição — quem ligar `/chat` ao agente real deve passar
+    # `agent_service=` explicitamente a `create_app` (ver docstring de `create_app`),
+    # reaproveitando `build_composition` em vez de montar tudo de novo aqui.
+    raise ValueError(
+        "AGENT_MODE=real exige compor o AgentService real (reaproveitando "
+        "interfaces.composition.build_composition, ticket G4) e passá-lo a "
+        "create_app(agent_service=...); nenhum default existe para este modo no "
+        "processo HTTP (main.py)."
+    )
