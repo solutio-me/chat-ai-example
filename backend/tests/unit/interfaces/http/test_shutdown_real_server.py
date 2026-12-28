@@ -6,7 +6,7 @@ uvicorn real: o `Server.shutdown()` do uvicorn roda `_wait_tasks_to_complete()` 
 setado — com `/events` ou `/chat` ainda abertos, essa espera não termina sozinha e o
 `asyncio.Event` nunca é visto pelos geradores. Confirmado lendo o fonte do uvicorn
 instalado e reproduzindo o hang manualmente (sem o teto abaixo, o processo ficava vivo
-por минutos). Os testes em `test_app.py`/`test_chat.py` usam `TestClient`, que simula o
+por minutos). Os testes em `test_app.py`/`test_chat.py` usam `TestClient`, que simula o
 lifespan sem essa espera — por isso passavam mesmo com o hang real presente, exatamente
 o que o QA apontou. Este teste sobe o processo real e prova o que de fato corrige o
 critério de aceite 1: o teto `--timeout-graceful-shutdown` (mesma flag de `mk/backend.mk`
