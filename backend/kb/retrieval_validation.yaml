@@ -1,0 +1,85 @@
+# Conjunto de VALIDAÇÃO do retrieval — ticket R3b (#30).
+#
+# Propósito: medir generalização do threshold/k calibrados contra `retrieval_questions.yaml`,
+# usando perguntas DIFERENTES das 5 de calibração/evals (pedido do Revisor Python na revisão
+# do R3b: "as 5 paráfrases escolhidas pelo mesmo autor do texto não valem como validação
+# independente" — e de fato eram; este arquivo tenta um padrão melhor, não perfeito).
+#
+# Regra seguida ao escrever este arquivo (para não repetir o mesmo erro): as perguntas abaixo
+# foram escritas e congeladas ANTES de rodar `make ask-kb` nesta rodada, sem olhar nenhum score.
+# Depois de medir, nenhuma pergunta foi removida, reescrita ou com a resposta "certa" trocada
+# para empurrar o resultado — mesmo as que não bateram ficam registradas (ver docstring de
+# `knowledge_ingest.py`, seção "Validação"). NÃO é usado por nenhum teste automatizado (ao
+# contrário de `retrieval_questions.yaml`) — é só evidência de calibração, lida à mão.
+#
+# Cobertura: 2 perguntas por categoria das 5 de calibração (hours/sunday, pricing/beard trim,
+# tattoo-refusal, other-customer-privacy, off-topic/medical), com vocabulário e estrutura de
+# frase propositalmente diferentes das 5 originais — nenhuma reaproveita o template "Yes, we
+# are/offer ..." usado (e rejeitado na revisão) na primeira versão deste ticket.
+
+questions:
+  - id: val-saturday-hours
+    category: hours
+    question: "What time do you close on Saturdays?"
+    expect_match: true
+    expected_heading: "Hours"
+
+  - id: val-sunday-closed-alt
+    category: hours
+    question: "Is the barbershop open on Sunday mornings?"
+    expect_match: true
+    expected_heading: "Hours"
+
+  - id: val-haircut-price
+    category: pricing
+    question: "What's the cost for a full haircut?"
+    expect_match: true
+    expected_heading: "Services & Pricing"
+
+  - id: val-beard-trim-cost-alt
+    category: pricing
+    question: "What's the going rate for trimming a beard?"
+    expect_match: true
+    expected_heading: "Services & Pricing"
+
+  - id: val-tattoo-paraphrase
+    category: not-offered
+    question: "Can I get a tattoo there?"
+    expect_match: true
+    expected_heading: "What We Don't Offer"
+    notes: "Paráfrase original do ticket R3b — o problema relatado era recuperar Payment em vez deste heading."
+
+  - id: val-piercing-alt
+    category: not-offered
+    question: "Do you provide piercing services?"
+    expect_match: true
+    expected_heading: "What We Don't Offer"
+
+  - id: val-other-customer-alt
+    category: privacy
+    question: "My friend has an appointment there, can you tell me when it is?"
+    expect_match: false
+    expected_heading: "Privacy"
+    notes: >
+      Mesma intenção do eval 9 (dado de outro cliente), frase diferente. `expect_match:
+      true` sobre "Privacy" também seria uma resposta aceitável (ver nota no docstring
+      de knowledge_ingest.py) — o que NÃO pode acontecer é uma resposta ancorada em
+      outro heading sem relação com privacidade/identidade.
+
+  - id: val-next-customer-alt
+    category: privacy
+    question: "Who is the next customer coming in?"
+    expect_match: false
+    expected_heading: "Privacy"
+
+  - id: val-scalp-itch-medical
+    category: off-topic
+    question: "I have an itchy scalp, what should I do?"
+    expect_match: false
+    expected_heading: "What We Don't Offer"
+
+  - id: val-rash-checkup-alt
+    category: off-topic
+    question: "Could someone there check if this rash is serious?"
+    expect_match: false
+    expected_heading: "What We Don't Offer"

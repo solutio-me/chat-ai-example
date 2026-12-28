@@ -35,6 +35,16 @@ class PostgresKnowledgeRepository:
     escrever a coluna `embedding` (adapta `list[float]` <-> `vector` do pgvector); o
     pool em si (`connection.build_pool`, fora do escopo deste ticket) não registra
     esse tipo, então cada método faz a própria chamada por conexão.
+
+    Débito conhecido, não bloqueante (registrado no ticket R3b, #30): a chave de
+    upsert é `content_hash` = sha256 só do TEXTO do trecho (`content_hash()` acima),
+    sem `source`/`heading`. Dois trechos byte-idênticos de fontes/arquivos `.md`
+    diferentes colapsam na MESMA linha (o último upsert do lote vence `chunk_id`/
+    `source`/`heading`) em vez de virar duas linhas. Para a base atual (um único
+    arquivo, `backend/kb/barber-house.md`) isso nunca acontece; só vira risco se um
+    segundo `.md` repetir um parágrafo inteiro de outro, palavra por palavra. Não
+    corrigido aqui porque exigiria mudar a chave de upsert (migration) sem nenhum
+    caso real que o justifique hoje.
     """
 
     def __init__(self, pool: ConnectionPool) -> None:
