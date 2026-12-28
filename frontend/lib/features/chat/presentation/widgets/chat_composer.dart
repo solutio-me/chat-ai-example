@@ -7,7 +7,14 @@ import '../chat_controller.dart';
 
 /// The message field and the send button. Enter sends.
 ///
-/// While [busy] the field and the button are disabled.
+/// While [busy] the send button is disabled and Enter does nothing; the
+/// field itself stays enabled, so the customer can type the next message.
+///
+/// The field is never disabled, and its configuration (hint included) never
+/// changes during a turn, on purpose: on Flutter Web with semantics on
+/// (`main.dart`) reconfiguring a focused field throws a null check in
+/// `SemanticsTextEditingStrategy.applyConfiguration` and can leave the field
+/// unable to take text.
 class ChatComposer extends StatelessWidget {
   /// Creates the composer around [controller] and [focusNode].
   const ChatComposer({
@@ -52,20 +59,22 @@ class ChatComposer extends StatelessWidget {
                 key: const ValueKey(AutomationIds.chatInput),
                 controller: controller,
                 focusNode: focusNode,
-                enabled: !busy,
                 autofocus: true,
-                textInputAction: TextInputAction.send,
+                // Not `send`: on submit, `send` (like `done`) makes
+                // EditableText restart its text input connection, and on the
+                // web with semantics on the new connection never reattaches
+                // to the field's DOM input, so the next message cannot be
+                // typed. `unspecified` submits on Enter and keeps the field
+                // focused, with no restart.
+                textInputAction: TextInputAction.unspecified,
                 onSubmitted: (_) => _submit(),
-                // Keep the focus after Enter: the field comes back enabled
-                // for the next message.
-                onEditingComplete: () {},
                 maxLength: ChatController.maxMessageLength,
                 maxLengthEnforcement: MaxLengthEnforcement.enforced,
                 style: theme.textTheme.bodyLarge?.copyWith(fontSize: 18),
-                decoration: InputDecoration(
-                  hintText: busy ? 'Waiting for the reply…' : 'Type a message',
+                decoration: const InputDecoration(
+                  hintText: 'Type a message',
                   counterText: '',
-                  contentPadding: const EdgeInsets.symmetric(
+                  contentPadding: EdgeInsets.symmetric(
                     horizontal: AppSpacing.xl,
                     vertical: AppSpacing.lg,
                   ),
