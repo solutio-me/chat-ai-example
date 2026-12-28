@@ -22,7 +22,7 @@ Tudo pelo `make` na raiz (`make help` lista os alvos; os que dependem de algo au
 | Build do frontend (offline, `BACKEND=http`; `DEMO_BACKEND=scripted` para o fake) | `make web-build` |
 | Rodar a demo (API + build web, mesma origem, `DEMO_PORT`, padrão 8000) | `make demo` (API + web) / `make demo-scripted` (só API roteirizada, sem modelo nem Postgres) |
 | Check de pré-voo da gravação (`OK`/`FAIL`, nunca imprime segredo) | `make doctor` |
-| Lint, tipos, testes do backend | `make lint`, `make typecheck`, `make test` (`make backend-test-slow` inclui o teste real de embeddings; integração — `tests/integration/`, ex.: `make test TEST_DATABASE_URL=postgresql://.../algo_test` — pulada com aviso sem `TEST_DATABASE_URL`, nunca contra o banco compartilhado) |
+| Lint, tipos, testes do backend | `make lint`, `make typecheck`, `make test` (`make backend-test-slow` inclui o teste real de embeddings; a integração de `tests/integration/` é pulada com aviso sem `TEST_DATABASE_URL` no `.env` — ver "Um banco por worktree" no README) |
 | Lint e testes do frontend | `make web-analyze`, `make web-test` |
 | Fluxo da seção 3 contra o agente real, sem UI (`AGENT_MODE=real`, chave com saldo) | `make flow` |
 | Evals (passou / não passou) | `make evals` (roda contra o agente real e exige `EVAL_DATABASE_URL`, um banco separado, nunca igual a `DATABASE_URL`) |
