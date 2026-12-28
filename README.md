@@ -21,7 +21,7 @@ Demo de agente de atendimento por chat (dados fictícios): responde por RAG, age
 | `mk/` | Includes do Makefile, um por área |
 | `scripts/` | Scripts de apoio (`doctor.sh`, o check de pré-voo) |
 | `contracts/` | Contrato da API |
-| `docs/` | Especificação e planos |
+| `docs/` | Material de trabalho local, fora do git (`.gitignore`) |
 
 ## Pré-requisitos
 
