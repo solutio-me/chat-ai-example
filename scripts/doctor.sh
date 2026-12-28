@@ -159,6 +159,25 @@ elif ! printf '%s' "$now_value" \
        "exemplo: NOW=2026-06-18T13:00:00-07:00"
 else
   ok "NOW definido com fuso" "$now_value"
+  # Fonte da verdade: contracts/fixtures/README.md (contrato congelado). Os slots do fluxo
+  # da seção 3 e os evals dependem deste NOW exato; outro valor desloca os horários.
+  contract_now="$(sed -n 's/^.*`NOW = \([^`]*\)`.*$/\1/p' contracts/fixtures/README.md 2>/dev/null | head -1)"
+  contract_tz="$(sed -n 's/^.*`BUSINESS_TZ = \([A-Za-z_\/]*\)`.*$/\1/p' contracts/fixtures/README.md 2>/dev/null | head -1)"
+  if [ -z "$contract_now" ]; then
+    warn "NOW igual ao contrato" "não achei NOW em contracts/fixtures/README.md para comparar"
+  elif [ "$now_value" != "$contract_now" ]; then
+    fail "NOW igual ao contrato" "NOW difere do contrato congelado (contracts/fixtures/README.md); os horários do fluxo mudariam" \
+         "defina NOW=$contract_now no $ENV_FILE"
+  else
+    ok "NOW igual ao contrato" "$contract_now"
+  fi
+  tz_value="$(env_value BUSINESS_TZ)"
+  if [ -n "$contract_tz" ] && [ -z "$tz_value" ]; then
+    warn "BUSINESS_TZ definido" "ausente no $ENV_FILE; o contrato usa $contract_tz (sem ele vale o padrão do backend)"
+  elif [ -n "$contract_tz" ] && [ "$tz_value" != "$contract_tz" ]; then
+    fail "BUSINESS_TZ igual ao contrato" "BUSINESS_TZ difere do contrato ($contract_tz)" \
+         "defina BUSINESS_TZ=$contract_tz no $ENV_FILE (ou remova a linha)"
+  fi
 fi
 
 # 8b. AGENT_MODE (a gravação usa o agente real) ------------------------------------

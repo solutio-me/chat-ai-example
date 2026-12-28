@@ -94,7 +94,7 @@ Reset exige confirmação (e o nome do banco é validado, `[a-z0-9_]` até 63 ca
 |---|---|
 | `AGENT_MODE` | `scripted` (fluxo roteirizado, sem modelo) ou `real` (agente com Claude). A gravação usa `real` |
 | `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Obrigatórias com `AGENT_MODE=real`. Só no `.env`; o `make doctor` confere a presença sem exibir o valor, e a versão do modelo nunca aparece na tela |
-| `NOW` | Relógio fixo, **ISO 8601 com fuso** (ex.: `2026-01-15T10:00:00-03:00`); o backend recusa `NOW` sem fuso. Faz "amanhã à tarde" e a regra das 2 horas darem o mesmo resultado em qualquer dia |
+| `NOW` | Relógio fixo, **ISO 8601 com fuso**; o backend recusa `NOW` sem fuso. Valor da gravação: `2026-06-18T13:00:00-07:00` com `BUSINESS_TZ=America/Phoenix` (o do `.env.example` e do contrato em `contracts/fixtures/README.md`, fonte única); o `make doctor` dá FAIL se divergir. Faz "amanhã à tarde" e a regra das 2 horas darem o mesmo resultado em qualquer dia |
 | `DATABASE_URL` | Banco do demo |
 | `EVAL_DATABASE_URL` | Banco **isolado e descartável** dos evals ao vivo (`make evals`). **Nunca** igual a `DATABASE_URL`: os evals truncam o banco. O doctor avisa se faltar e falha se for o mesmo banco |
 | `TEST_DATABASE_URL` | Banco **isolado e descartável** dos testes de integração (`make test`, pacote `tests/integration/`). Sem ela, a integração é **pulada** (os unitários rodam normais); com ela, o nome do banco precisa terminar em `_test` e nunca pode ser `barber_house` — os testes fazem `TRUNCATE` a cada caso. **Limite conhecido:** a trava só confere o nome do banco na URL, não host nem porta — um nome `_test` em qualquer servidor passa; a proteção real contra o banco compartilhado é o nome, não o endereço |
