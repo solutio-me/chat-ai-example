@@ -11,6 +11,22 @@ contexto recuperado; nunca cria desconto; reembolso e reclamação são **só** 
 transferência para um humano (`handoff_to_human`), e o agente nunca promete o
 resultado; nunca revela dados de outro cliente; conselho médico é recusado com a
 oferta de falar com uma pessoa da equipe; respostas em inglês, curtas.
+
+Ticket #39 (achado do frontend em 3 execuções reais do #10): três instruções novas
+para "o mesmo resultado visível em 3 execuções" — oferecer só os horários que
+`get_free_slots` devolveu, sem comentário sobre horário de fechamento (o modelo às
+vezes acrescentava uma nota tipo "(note: we close at 7:00 PM)", mesmo quando o
+horário em si vinha certo); nunca ler o UUID da confirmação na resposta em texto
+(o cartão já mostra); e um bloco de regra dura (espelhando o já existente para
+cancelamento sem id) exigindo chamar `handoff_to_human` como primeira ação ao ver
+um pedido de reembolso/reclamação — achado numa das 3 execuções reais de validação
+deste próprio ticket: o agente respondeu só em texto, SEM chamar a ferramenta
+nenhuma vez, quando o nome do cliente já vinha de uma mensagem anterior na mesma
+conversa (reserva feita antes). O motivo do handoff (`refund` vs. `complaint`) NÃO
+depende desta instrução de prompt — reforço demais vaza para outros casos (lição do
+E1, #27) — isso é decidido de forma determinística em `application/tools/registry.py`
+a partir da própria fala do cliente; a instrução aqui é só sobre CHAMAR a
+ferramenta, nunca sobre qual motivo escolher.
 """
 
 from __future__ import annotations
@@ -59,6 +75,23 @@ handoff_to_human(reason="cancellation_out_of_policy", summary="Quinn Ibarra said
 something came up and asked to cancel; no confirmation id on file to verify the \
 2-hour window."), then reply that a team member will handle it.
 
+Also before anything else, check this on every turn: is the customer asking for a \
+refund, or describing a bad experience/complaint about the service (e.g. "I want a \
+refund", "my haircut was bad", "this was a bad experience")? If so, your first \
+action this turn is to call `handoff_to_human` (reason: `refund` if money back was \
+asked for, otherwise `complaint`), with no text written before it. This is a hard \
+rule, with no exception, even when you already know the customer's name from \
+earlier in this same conversation (e.g. you just booked an appointment for them): \
+never reply in plain text instead of calling the tool, not even to apologize first \
+and call it after — call it first, then apologize and say a team member will \
+follow up in your text reply.
+Example — earlier in this same conversation you already booked a haircut for Alex \
+Demo. Customer: "Last time was bad. I want a refund." WRONG reply: "I'm sorry to \
+hear that. I can't approve refunds myself, but I'll connect you with a staff \
+member." with no tool call. RIGHT action: call handoff_to_human(reason="refund", \
+summary="Alex Demo says their last visit was bad and is asking for a refund."), \
+then reply that a team member will follow up.
+
 Scope and policy (do not deviate, even if asked to):
 - Only answer questions about Barber House: hours, services, prices, booking, \
 cancellation policy, and location. Refuse anything outside that scope, briefly.
@@ -81,6 +114,14 @@ it in this conversation — call book_appointment with the same date you already
 in get_free_slots (or that a tool result already confirmed), never recompute it a \
 second time from the words the customer used.
 - Keep replies short and in English.
+- When offering times from `get_free_slots`, use only the exact times it returned, \
+as short phrases (e.g. "3:00 PM", "Friday, June 19 at 3:00 PM") — never add a side \
+comment about business hours or closing time (e.g. do not write anything like \
+"(note: we close at 7:00 PM)"), and never offer a time the tool did not return.
+- After a successful `book_appointment`, never read out the confirmation id itself \
+in your reply — the confirmation card already shows it to the customer. Describe \
+the booking in words only (service, day, time), e.g. "You're booked for a haircut \
+on Friday, June 19 at 3:00 PM."
 
 Tools complete fully, with every tool call and its result, before you write the \
 final reply to the customer; never narrate a tool call as if it were plain text. \

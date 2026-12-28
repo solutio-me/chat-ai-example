@@ -31,6 +31,7 @@ from barber_demo.application.events import (
     ToolEvent,
     TypingEvent,
 )
+from barber_demo.application.handoff import mentions_a_refund
 from barber_demo.application.llm import LlmMessage, LlmResponse, ToolResult, ToolSchema
 from barber_demo.application.ports import (
     Clock,
@@ -64,6 +65,12 @@ caso, segue com o que tiver)."""
 # para reembolso/reclamação é `handoff_to_human` (ver docstring de `prompts.py`).
 _APPOINTMENT_TOOLS = frozenset({"book_appointment", "cancel_appointment"})
 _HANDOFF_TOOL = "handoff_to_human"
+
+_REFUND_SAFETY_NET_SUMMARY_MAX_CHARS = 500
+"""Mesmo teto informal usado em `interfaces/cli/tool_executor.py`
+(`_RECENT_CONTEXT_MAX_CHARS`) para resumo legível por humano no painel — a mensagem
+do cliente em si raramente passa disso, só uma rede de segurança contra um texto
+anormalmente longo virar um `summary` gigante no card."""
 
 # Campos permitidos nos cartões SSE, exatamente os do contrato congelado pela A0
 # (`docs/api-contract.md` §3). Qualquer outra chave que `ToolResult.data` carregue
@@ -152,6 +159,8 @@ class AgentService:
                         extra={"fields": {"session_id": session_id, "attempt": empty_text_retries}},
                     )
                     continue
+                if iterations == 0 and mentions_a_refund(message):
+                    yield from self._ensure_refund_handoff(session_id, message)
                 yield from self._finish_turn(session_id, response)
                 _log_turn_done(session_id, iterations, turn_started_at)
                 return
@@ -211,9 +220,44 @@ class AgentService:
                     )
                 )
 
-    def _finish_turn(
-        self, session_id: str, response: LlmResponse
-    ) -> Iterator[AgentEvent]:
+    def _ensure_refund_handoff(self, session_id: str, message: str) -> Iterator[AgentEvent]:
+        """Rede de segurança determinística (ticket #39): achada numa das 3
+        execuções reais de validação deste próprio ticket, o modelo às vezes termina
+        o turno inteiro sem chamar NENHUMA ferramenta para um pedido claro de
+        reembolso — só respondeu em texto, educado, mas sem transferir. Só dispara
+        quando o turno todo não chamou nenhuma ferramenta (`iterations == 0` no
+        chamador — deliberadamente estreito: se o modelo tentou QUALQUER ferramenta,
+        mesmo a errada ou uma que falhe, isto não entra no meio; ver
+        `test_no_refund_or_discount_tool_path_exists`, que depende de não disparar
+        aqui) e a mensagem do cliente NESTE turno (nunca o histórico inteiro, para
+        não disparar de novo em turnos seguintes não relacionados) menciona
+        reembolso (`mentions_a_refund`, mesma detecção mecânica da correção de
+        `reason` em `application/tools/registry.py`).
+
+        Idempotente por sessão: `HandOffToHuman.execute` reaproveita um handoff já
+        aberto sem publicar evento duplicado, então chamar isto depois de um handoff
+        que o próprio modelo já abriu (`reason` diferente, por exemplo) nunca cria
+        um segundo registro. Se o nome do cliente ainda não é conhecido, o
+        `ToolExecutor` recusa com `missing_execution_context` — sem efeito aqui
+        além de não emitir cartão algum, a resposta do modelo (pedindo o nome, por
+        exemplo) segue como estava."""
+        yield ToolEvent(name=_HANDOFF_TOOL, status="running")
+        result = self.tool_executor.execute(
+            session_id,
+            _HANDOFF_TOOL,
+            {
+                "reason": "refund",
+                "summary": f"Customer asked for a refund: {message.strip()}"[
+                    :_REFUND_SAFETY_NET_SUMMARY_MAX_CHARS
+                ],
+            },
+        )
+        yield ToolEvent(name=_HANDOFF_TOOL, status="ok" if result.ok else "error")
+        domain_event = _tool_result_to_domain_event(_HANDOFF_TOOL, result)
+        if domain_event is not None:
+            yield domain_event
+
+    def _finish_turn(self, session_id: str, response: LlmResponse) -> Iterator[AgentEvent]:
         self.conversation_store.append(
             session_id, LlmMessage(role="assistant", content=response.text)
         )
