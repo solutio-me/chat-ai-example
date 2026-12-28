@@ -29,7 +29,7 @@ Tudo pelo `make` na raiz (`make help` lista os alvos; os que dependem de algo au
 | Consultar o retrieval sem LLM | `make ask-kb Q="pergunta"` |
 | Frontend em desenvolvimento | `make web-run` (`BACKEND=scripted\|http`), `make web-api-fake` |
 
-Variáveis do `.env` que o `make doctor` confere: `AGENT_MODE` (`real` para gravar), `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL` (nunca impressas), `NOW` (ISO 8601 **com fuso**, o backend recusa sem), `EVAL_DATABASE_URL` (separada de `DATABASE_URL`). `TEST_DATABASE_URL` (separada das duas, só para `tests/integration/`, nome do banco terminado em `_test`, nunca `barber_house`) não é conferida pelo doctor — sem ela a integração só é pulada, nunca falha a gravação.
+Variáveis do `.env` que o `make doctor` confere: `AGENT_MODE` (`real` para gravar), `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL` (nunca impressas), `NOW` (ISO 8601 **com fuso**, o backend recusa sem; deve ser igual ao do contrato, `2026-06-18T13:00:00-07:00`, fonte única em `contracts/fixtures/README.md`, senão FAIL), `EVAL_DATABASE_URL` (separada de `DATABASE_URL`). `TEST_DATABASE_URL` (separada das duas, só para `tests/integration/`, nome do banco terminado em `_test`, nunca `barber_house`) não é conferida pelo doctor — sem ela a integração só é pulada, nunca falha a gravação.
 
 `LOG_LEVEL` (opcional): `make evals` mostra por padrão só o relatório passou/não passou; `LOG_LEVEL=DEBUG make evals` traz de volta o log JSON de cada turno do agente, para depurar.
 
