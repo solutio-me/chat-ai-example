@@ -257,15 +257,25 @@ def _tool_result_to_domain_event(name: str, result: ToolResult) -> AgentEvent | 
     return None
 
 
+_CARD_NESTED_KEYS = ("confirmation", "handoff")
+"""Ferramentas podem aninhar o resultado de sucesso sob uma chave própria: `book_appointment`
+devolve `{"status": ..., "confirmation": {...}}`, `handoff_to_human` devolve
+`{"status": ..., "handoff_id": ..., "handoff": {...}}` (bug do H4, #37: antes disso o
+card do `/chat` só tinha `handoff_id`/`status`, sem os outros 4 campos do contrato) — ver
+`docs/arquitetura-demo.md` §4.2. Quando nenhuma das duas aparece, os campos do cartão
+estão no nível raiz de `data` (compatibilidade com testes que fabricam `ToolResult.data`
+já filtrado)."""
+
+
 def _filter_card(
     data: Mapping[str, object], allowed_fields: frozenset[str]
 ) -> Mapping[str, object]:
-    # Ferramentas podem aninhar o resultado de sucesso sob uma chave própria (ex.:
-    # `book_appointment` devolve `{"status": ..., "confirmation": {...}}` — ver
-    # `docs/arquitetura-demo.md` §4.2); nesse caso os campos do cartão estão aí dentro,
-    # não no nível raiz.
-    confirmation = data.get("confirmation")
-    source = confirmation if isinstance(confirmation, Mapping) else data
+    source = data
+    for key in _CARD_NESTED_KEYS:
+        nested = data.get(key)
+        if isinstance(nested, Mapping):
+            source = nested
+            break
     return {key: value for key, value in source.items() if key in allowed_fields}
 
 

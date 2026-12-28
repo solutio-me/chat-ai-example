@@ -66,7 +66,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 
-from barber_demo.application.handoff import HandOffToHuman
+from barber_demo.application.handoff import HandOffToHuman, handoff_card
 from barber_demo.application.llm import ToolResult, ToolSchema
 from barber_demo.application.ports import AppointmentOwnership
 from barber_demo.application.scheduling import (
@@ -494,7 +494,18 @@ class ToolRegistry:
 
         if result.ok:
             assert result.handoff is not None
-            data: dict[str, object] = {"status": "queued", "handoff_id": result.handoff.id}
+            # Cartão completo aninhado sob "handoff" (mesmo padrão de "confirmation" em
+            # `_call_book_appointment`, acima): o contrato (`docs/api-contract.md` §3.2)
+            # exige os 6 campos do `HandoffCard`, não só `handoff_id`/`status` — bug do
+            # H4 (#37), achado pelo frontend com o agente real (o `ScriptedAgent` do H2
+            # nunca passa por aqui, por isso as fixtures golden nunca pegaram isso).
+            # `status`/`handoff_id` no nível raiz ficam como estavam, para não quebrar
+            # quem já lê essas duas chaves ali (ver `handoff_id` nos testes de G3).
+            data: dict[str, object] = {
+                "status": "queued",
+                "handoff_id": result.handoff.id,
+                "handoff": dict(handoff_card(result.handoff)),
+            }
             if result.reused:
                 data["reused"] = True
             return ToolResult(ok=True, data=data)

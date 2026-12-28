@@ -45,6 +45,20 @@ def _random_handoff_id() -> str:
 # definido no contrato; usamos o valor do domínio como fallback razoável até existir um.
 _CARD_STATUS: Mapping[HandoffStatus, str] = {HandoffStatus.OPEN: "queued"}
 
+# Mesma tradução de `interfaces/http/dto.py` (`_REASON_TO_API`, GET /handoffs): os
+# valores do enum de domínio (`cancellation_out_of_policy`, `other`) não são os do
+# contrato (`late_cancellation`, `out_of_scope`). Até o H4 (#37), `handoff_card` usava
+# `handoff.reason.value` cru aqui — o card ao vivo publicado para `/events` saía errado
+# para esses dois motivos (REFUND/COMPLAINT coincidem por acaso, por isso o bug não
+# aparecia nos fluxos de reembolso/reclamação da demo). Duplicado em vez de importado de
+# `dto.py` porque `interfaces` depende de `application`, nunca o contrário.
+_CARD_REASON: Mapping[HandoffReason, str] = {
+    HandoffReason.REFUND: "refund",
+    HandoffReason.COMPLAINT: "complaint",
+    HandoffReason.CANCELLATION_OUT_OF_POLICY: "late_cancellation",
+    HandoffReason.OTHER: "out_of_scope",
+}
+
 # Alias texto-livre → categoria normalizada. Qualquer coisa fora daqui vira `OTHER`,
 # mas o texto original do modelo nunca é descartado: fica em `Handoff.reason_raw`.
 _REASON_ALIASES: Mapping[str, HandoffReason] = {
@@ -75,7 +89,7 @@ def handoff_card(handoff: Handoff) -> Mapping[str, Any]:
     return {
         "handoff_id": handoff.id,
         "customer_name": handoff.customer_name,
-        "reason": handoff.reason.value,
+        "reason": _CARD_REASON.get(handoff.reason, handoff.reason.value),
         "summary": handoff.summary,
         "created_at": handoff.created_at.isoformat(),
         "status": _CARD_STATUS.get(handoff.status, handoff.status.value),

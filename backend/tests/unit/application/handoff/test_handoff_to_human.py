@@ -9,9 +9,11 @@ from datetime import UTC, datetime
 
 from barber_demo.application.events import AgentEvent, HandoffEvent
 from barber_demo.application.handoff import HandOffToHuman
+from barber_demo.application.handoff.handoff_to_human import _CARD_REASON
 from barber_demo.application.ports import Clock, HandoffRepository
 from barber_demo.domain.handoff import HandoffReason, HandoffStatus
 from barber_demo.infrastructure.handoff_repository import InMemoryHandoffRepository
+from barber_demo.interfaces.http.dto import _REASON_TO_API
 
 _NOW = datetime(2026, 12, 27, 10, 0, tzinfo=UTC)
 
@@ -254,3 +256,20 @@ def test_new_request_after_resolution_creates_a_fresh_handoff() -> None:
     assert second.reused is False
     assert second.handoff is not None
     assert second.handoff.id != first.handoff.id
+
+
+def test_card_reason_translation_matches_the_rest_handoffs_endpoint() -> None:
+    """Nit da revisão do H4 (#37, Revisor Python): `handoff_card` (usado pelo
+    `/events` ao vivo e, desde o H4, pelo card de `/chat` no modo real) e
+    `interfaces.http.dto.handoff_to_card` (usado por `GET /handoffs`) traduzem
+    `HandoffReason` para o mesmo vocabulário do contrato A0 (`docs/api-contract.md`
+    §3.2) a partir de tabelas DUPLICADAS (não importadas uma da outra: `application`
+    não pode depender de `interfaces`). Este teste existe só para as duas nunca
+    derivarem sem que um teste quebre — compara as duas tabelas membro a membro,
+    para todos os 4 valores de `HandoffReason`, não só os que a demo exercita."""
+    assert set(_CARD_REASON) == set(HandoffReason) == set(_REASON_TO_API)
+    for reason in HandoffReason:
+        assert _CARD_REASON[reason] == _REASON_TO_API[reason], (
+            f"_CARD_REASON e _REASON_TO_API divergem para {reason!r}: "
+            f"{_CARD_REASON[reason]!r} != {_REASON_TO_API[reason]!r}"
+        )

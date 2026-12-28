@@ -97,11 +97,47 @@ def test_handoff_uses_the_injected_session_identity_not_model_arguments() -> Non
     assert result.data["status"] == "queued"
     assert "handoff_id" in result.data
 
+    # Cartão completo do contrato (`docs/api-contract.md` §3.2), aninhado sob "handoff"
+    # (mesmo padrão de "confirmation" em `_call_book_appointment`) — bug do H4 (#37):
+    # antes desta correção só "handoff_id"/"status" apareciam aqui, e o `/chat` no modo
+    # real devolvia um `HandoffEvent` incompleto, que o Flutter recusava.
+    card = result.data["handoff"]
+    assert isinstance(card, dict)
+    assert card.keys() == {
+        "handoff_id",
+        "customer_name",
+        "reason",
+        "summary",
+        "created_at",
+        "status",
+    }
+    assert card["customer_name"] == "Alex Demo"
+    assert card["reason"] == "refund"
+    assert card["handoff_id"] == result.data["handoff_id"]
+
     assert len(publisher.published) == 1
     session_id, event = publisher.published[0]
     assert session_id == "session-1"
     assert isinstance(event, HandoffEvent)
     assert event.card["customer_name"] == "Alex Demo"
+
+
+def test_handoff_card_translates_reason_to_the_contract_vocabulary() -> None:
+    """`reason` no card é o vocabulário do contrato (`late_cancellation`, `out_of_scope`),
+    não o enum interno de domínio (`cancellation_out_of_policy`, `other`) — os dois só
+    coincidem por acaso para refund/complaint, o que escondeu este bug até o H4 (#37)."""
+    registry = _registry(_RecordingPublisher(), InMemoryHandoffRepository())
+
+    result = registry.call(
+        "handoff_to_human",
+        {"reason": "late_cancellation", "summary": _VALID_SUMMARY},
+        context=ToolContext(session_id="session-1", customer_name="Alex Demo"),
+    )
+
+    assert result.ok is True
+    card = result.data["handoff"]
+    assert isinstance(card, dict)
+    assert card["reason"] == "late_cancellation"
 
 
 def test_repeated_call_in_the_same_session_is_reused_not_duplicated() -> None:

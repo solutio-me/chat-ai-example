@@ -9,6 +9,12 @@ quando esse MESMO `appointment_repo`/`service_catalog` é passado a `create_app`
 (em vez dos repositórios em memória do H1), e que a posse de sessão (G4) continua
 valendo nesse caminho: outra sessão não cancela a reserva.
 
+Também cobre o H4 (#37, opcional "integração em banco _test se couber"): um
+`handoff_to_human` de verdade, pelo mesmo `ToolRegistryExecutor`, grava no
+`PostgresHandoffRepository` e aparece em `GET /handoffs` com os 6 campos do contrato,
+`reason` já traduzido para o vocabulário da API (`late_cancellation`, não o enum de
+domínio `cancellation_out_of_policy`).
+
 Reaproveita `_database_url()` de `integration.postgres.conftest` (ticket T1, #33) em
 vez de ler `DATABASE_URL` direto: `build_composition` precisa do MESMO banco
 descartável que `db_pool` já truncou/semeou, nunca o `barber_house` compartilhado do
@@ -22,7 +28,11 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
-from barber_demo.application.tools.schemas import BOOK_APPOINTMENT, CANCEL_APPOINTMENT
+from barber_demo.application.tools.schemas import (
+    BOOK_APPOINTMENT,
+    CANCEL_APPOINTMENT,
+    HANDOFF_TO_HUMAN,
+)
 from barber_demo.infrastructure.config import Settings
 from barber_demo.infrastructure.embeddings.fastembed_adapter import DEFAULT_CACHE_DIR
 from barber_demo.interfaces import composition as composition_module
@@ -119,5 +129,27 @@ def test_real_mode_http_wiring_shares_postgres_between_chat_and_panel(
             "sess-1", CANCEL_APPOINTMENT, {"appointment_id": appointment_id}
         )
         assert cancel_by_owner.ok is True
+
+        # H4 (#37): o cartão completo do handoff, com `reason` já traduzido, chega ao
+        # Postgres real e a `GET /handoffs` pelo mesmo caminho que o painel usa.
+        handed_off = composition.tool_executor.execute(
+            "sess-1",
+            HANDOFF_TO_HUMAN,
+            {
+                "reason": "late_cancellation",
+                "summary": "Customer wants to cancel after the 2h window.",
+            },
+        )
+        assert handed_off.ok is True, handed_off.error
+        card = handed_off.data["handoff"]
+        assert card["customer_name"] == "Alex Demo"
+        assert card["reason"] == "late_cancellation"
+
+        handoffs_response = client.get("/handoffs")
+        assert handoffs_response.status_code == 200
+        handoffs = handoffs_response.json()["handoffs"]
+        assert len(handoffs) == 1
+        assert handoffs[0]["reason"] == "late_cancellation"
+        assert handoffs[0]["customer_name"] == "Alex Demo"
     finally:
         composition.close()
