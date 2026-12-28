@@ -551,3 +551,61 @@ def test_handoff_card_is_filtered_to_contract_fields() -> None:
         "created_at": "2026-06-18T13:00:05-07:00",
         "status": "queued",
     }
+
+
+def test_handoff_card_is_extracted_from_the_nested_handoff_key() -> None:
+    """Bug do H4 (#37): `handoff_to_human` (G3, `application/tools/registry.py`) aninha
+    o cartão completo sob `"handoff"` — mesmo padrão de `book_appointment` sob
+    `"confirmation"` (ver `test_appointment_card_is_filtered_to_contract_fields` acima).
+    Sem isso, `/chat` no modo real só via `handoff_id`/`status` no `HandoffEvent`, e o
+    Flutter recusava o cartão por faltar `customer_name`/`reason`/`summary`/`created_at`
+    (contrato A0, `docs/api-contract.md` §3.2)."""
+    tool_call = ToolCall(
+        id="call-1",
+        name="handoff_to_human",
+        arguments={"reason": "refund", "summary": "Customer wants a refund."},
+    )
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text="A team member will follow up."),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={
+            "handoff_to_human": ToolResult(
+                ok=True,
+                data={
+                    "status": "queued",
+                    "handoff_id": "ho_0001",
+                    "handoff": {
+                        "handoff_id": "ho_0001",
+                        "customer_name": "Alex Demo",
+                        "reason": "refund",
+                        "summary": "Customer wants a refund.",
+                        "created_at": "2026-06-18T13:00:05-07:00",
+                        "status": "queued",
+                        "reason_raw": "my haircut was terrible and I want my money back",
+                        "context": "full recent chat transcript, could mention other customers",
+                    },
+                },
+            )
+        }
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "I want a refund"))
+
+    handoff_events = [event for event in events if isinstance(event, HandoffEvent)]
+    assert len(handoff_events) == 1
+    card = handoff_events[0].card
+    assert "reason_raw" not in card
+    assert "context" not in card
+    assert card == {
+        "handoff_id": "ho_0001",
+        "customer_name": "Alex Demo",
+        "reason": "refund",
+        "summary": "Customer wants a refund.",
+        "created_at": "2026-06-18T13:00:05-07:00",
+        "status": "queued",
+    }
