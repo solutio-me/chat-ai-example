@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Estado atual
 
-Há código: backend Python (Clean Architecture), frontend Flutter Web, Postgres + pgvector em Docker e evals. A especificação em `docs/Demo-agente-whatsapp-spec-2026-12.md` continua sendo a fonte da verdade do que construir; `docs/arquitetura-demo.md` e `docs/api-contract.md` (congelado) detalham o desenho. `graphify-out/` é o grafo do material do MBA, não do código.
+Há código: backend Python (Clean Architecture), frontend Flutter Web, Postgres + pgvector em Docker e evals. A especificação em `docs/Demo-agente-whatsapp-spec-2026-12.md` continua sendo a fonte da verdade do que construir; `docs/arquitetura-demo.md` e `docs/api-contract.md` (congelado) detalham o desenho.
 
 O agente real e sua composição (G4) existem e rodam pelo CLI `make flow`. O `/chat` em SSE (H2) existe. Ainda **não** existe (ticket à parte) a integração Flutter + API (F5). `interfaces/http/main.py` (o que o `make demo` sobe) ainda compõe a API do painel com repositórios em memória.
 
@@ -61,5 +61,4 @@ Demo de 1 a 2 minutos de um agente de atendimento por chat, para um vídeo de pr
 
 - Respostas ao usuário em português; textos do agente e do vídeo em inglês ("demo with fictional data").
 - Sem linhas de atribuição ao Claude Code em commits ou descrições de MR/PR.
-- Para perguntas sobre o conteúdo do MBA, consulte antes o grafo: `graphify query "<pergunta>"` (usa `graphify-out/graph.json`). Cobertura parcial: receitas, anti-padrões e checklists de dois playbooks ficaram de fora.
 - `.agentsroom/` e `.mcp.json` são infraestrutura do AgentsRoom, não edite.
