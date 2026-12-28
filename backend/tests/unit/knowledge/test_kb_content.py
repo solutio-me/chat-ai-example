@@ -11,13 +11,33 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from barber_demo.domain.knowledge import KnowledgeChunk, chunk_markdown
 
 _KB_DIR = Path(__file__).resolve().parents[3] / "kb"
 
-_REAL_CLIENT_NAMES = ("Yeda Health", "Smart Fit Nutri")
+# Os nomes vetados não ficam no repositório: vêm de um arquivo local ignorado pelo
+# git (`.local/real-client-names.txt` na raiz, um nome por linha; `#` comenta).
+_NAMES_FILE = Path(__file__).resolve().parents[4] / ".local" / "real-client-names.txt"
+
+
+def _real_client_names() -> list[str]:
+    """Lê os nomes vetados; sem o arquivo local, pula o teste com aviso explícito."""
+    if not _NAMES_FILE.is_file():
+        pytest.skip(
+            f"lista de nomes vetados ausente ({_NAMES_FILE.name} em .local/): "
+            "a checagem de cliente real NÃO rodou"
+        )
+    names = [
+        line.strip()
+        for line in _NAMES_FILE.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if not names:
+        pytest.skip(f"{_NAMES_FILE.name} está vazio: a checagem de cliente real NÃO rodou")
+    return names
 
 
 def _kb_text() -> str:
@@ -48,9 +68,9 @@ def test_kb_file_front_matter_marks_it_as_fictional() -> None:
 
 
 def test_kb_has_no_real_client_name() -> None:
-    text = _kb_text()
-    for name in _REAL_CLIENT_NAMES:
-        assert name not in text
+    text = _kb_text().casefold()
+    for name in _real_client_names():
+        assert name.casefold() not in text
 
 
 def test_kb_chunks_are_deterministic_across_three_runs() -> None:

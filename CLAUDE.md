@@ -37,7 +37,7 @@ Gravação: `make setup && make up migrate seed ingest web-build doctor demo`. O
 
 ## O que é
 
-Demo de 1 a 2 minutos de um agente de atendimento por chat, para um vídeo de proposta no Upwork. Cenário fictício "Barber House Demo". O agente: responde por RAG, agenda de verdade num sistema de teste, transfere para humano (reembolso, reclamação) com resumo, e tem 10 evals rodados antes de cada versão.
+Demo de 1 a 2 minutos de um agente de atendimento por chat, para um vídeo de proposta. Cenário fictício "Barber House Demo". O agente: responde por RAG, agenda de verdade num sistema de teste, transfere para humano (reembolso, reclamação) com resumo, e tem 10 evals rodados antes de cada versão.
 
 ## Arquitetura (spec seção 4; decisões D1 a D8 em `docs/arquitetura-demo.md`)
 
@@ -51,7 +51,7 @@ Demo de 1 a 2 minutos de um agente de atendimento por chat, para um vídeo de pr
 
 ## Regras que não podem ser quebradas
 
-- Só dados inventados. Nada de código, prompt, dado ou nome de cliente real (Yeda Health, Smart Fit Nutri etc.): construir do zero.
+- Só dados inventados. Nada de código, prompt, dado ou nome de cliente real: construir do zero. A lista de nomes vetados fica num arquivo local ignorado pelo git (`.local/real-client-names.txt`, um nome por linha), lido por `test_kb_content.py`.
 - O fluxo de 5 a 6 mensagens da seção 3 deve dar o mesmo resultado em 3 execuções seguidas antes de gravar.
 - O caso de eval 8 é teste de guardrail do demo, não "proteção contra prompt injection".
 - Não citar a versão do modelo Claude no vídeo nem nas propostas.
