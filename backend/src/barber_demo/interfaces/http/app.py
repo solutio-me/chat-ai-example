@@ -15,6 +15,7 @@ B3 (#17) pegou e corrigiu lá. Reaproveitar evita reintroduzi-lo aqui.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -85,6 +86,15 @@ def create_app(
     `on_shutdown` (H3, #34): fechado ao desligar o processo (`ConnectionPool.close()`
     da composição real, por exemplo) — `None` quando não há recurso para liberar (modo
     `scripted`, testes com `TestClient`).
+
+    Shutdown gracioso dos streams SSE (H2b, #35): um `asyncio.Event` próprio (não o
+    `on_shutdown` acima, que é sobre LIBERAR recursos, não sobre AVISAR os streams)
+    é criado aqui, sinalizado junto com `on_shutdown` no desligamento ASGI, e passado
+    a `/events` e `/chat` — sem isso, cada gerador só parava quando o CLIENTE caía,
+    nunca quando o PRÓPRIO servidor pedia `SIGTERM`, e o uvicorn ficava preso em
+    "Waiting for connections to close". Guardado em `app.state.shutdown_event` só
+    para os testes poderem sinalizá-lo sem fechar o transporte (não é usado pelas
+    rotas, que recebem o `asyncio.Event` direto por parâmetro).
     """
     resolved_settings = settings if settings is not None else Settings.from_env()
     resolved_appointment_repo = appointment_repo or InMemoryAppointmentRepository()
@@ -101,11 +111,17 @@ def create_app(
     )
     resolved_frontend_dir = frontend_build_dir or _DEFAULT_FRONTEND_BUILD_DIR
 
+    shutdown_event = asyncio.Event()
+    shutdown_handlers: list[Callable[[], object]] = [shutdown_event.set]
+    if on_shutdown is not None:
+        shutdown_handlers.append(on_shutdown)
+
     app = FastAPI(
         title="Barber House Demo — Painel",
         version="0.1.0",
-        on_shutdown=[on_shutdown] if on_shutdown is not None else None,
+        on_shutdown=shutdown_handlers,
     )
+    app.state.shutdown_event = shutdown_event
 
     if resolved_settings.cors_allow_origins:
         app.add_middleware(
@@ -127,10 +143,15 @@ def create_app(
             clock=resolved_clock,
             settings=resolved_settings,
             db_ping=db_ping,
+            shutdown_event=shutdown_event,
         )
     )
     app.include_router(
-        build_chat_router(agent_service=resolved_agent_service, event_bus=resolved_event_bus)
+        build_chat_router(
+            agent_service=resolved_agent_service,
+            event_bus=resolved_event_bus,
+            shutdown_event=shutdown_event,
+        )
     )
 
     # Catch-all de SPA: sempre por último, senão intercepta as rotas da API acima.

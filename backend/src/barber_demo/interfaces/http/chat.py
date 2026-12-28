@@ -25,6 +25,7 @@ commitada e fica valendo, mesmo sem ninguém para receber a resposta. Isso é in
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import threading
@@ -47,6 +48,7 @@ from barber_demo.application.events import (
 )
 from barber_demo.application.ports import EventPublisher
 from barber_demo.interfaces.http.errors import ApiError
+from barber_demo.interfaces.http.sse import wait_for_item_or_shutdown
 
 logger = logging.getLogger("barber_demo.http")
 
@@ -90,6 +92,7 @@ def build_chat_router(
     *,
     agent_service: AgentServiceLike,
     event_bus: EventPublisher,
+    shutdown_event: asyncio.Event,
 ) -> APIRouter:
     """Monta o router de `/chat`, fechado sobre as dependências já resolvidas por
     `create_app` (mesmo padrão de `routes.build_panel_router`, H1: sem framework de DI)."""
@@ -99,7 +102,9 @@ def build_chat_router(
     async def post_chat(request: Request, payload: ChatRequest) -> StreamingResponse:
         message = _validated_message(payload.message)
         return StreamingResponse(
-            _chat_stream(request, agent_service, event_bus, payload.session_id, message),
+            _chat_stream(
+                request, agent_service, event_bus, payload.session_id, message, shutdown_event
+            ),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -131,6 +136,18 @@ def _validated_message(raw: str) -> str:
     return stripped
 
 
+def _put_nowait_if_loop_alive(
+    loop: asyncio.AbstractEventLoop, out_queue: asyncio.Queue[object], item: object
+) -> None:
+    """`call_soon_threadsafe` depois que o loop já fechou levanta `RuntimeError` — pode
+    acontecer de verdade (não só em teste) se o processo terminar de desligar (H2b,
+    #35) enquanto a chamada de rede real do agente (modo `real`) ainda está em curso:
+    o stream SSE já retornou (ninguém mais lê `out_queue`), então descartar aqui é
+    seguro; deixar a exceção escapar derrubaria a thread com um erro não tratado."""
+    with contextlib.suppress(RuntimeError):
+        loop.call_soon_threadsafe(out_queue.put_nowait, item)
+
+
 def _drain_agent_in_thread(
     respond: Generator[AgentEvent, None, None],
     loop: asyncio.AbstractEventLoop,
@@ -142,23 +159,24 @@ def _drain_agent_in_thread(
     `call_soon_threadsafe` (`asyncio.Queue` não é thread-safe para operações entre
     threads sem essa ponte).
 
-    Para no próximo evento depois que o cliente cai (`stop_event`), fechando o gerador
-    NESTA MESMA thread — só é seguro chamar `generator.close()` de dentro da thread que
-    já está iterando sobre ele (é exatamente o caso aqui; de outra thread, enquanto ele
-    roda, levantaria `ValueError: generator already executing`)."""
+    Para no próximo evento depois que o cliente cai ou o servidor desliga (`stop_event`),
+    fechando o gerador NESTA MESMA thread — só é seguro chamar `generator.close()` de
+    dentro da thread que já está iterando sobre ele (é exatamente o caso aqui; de outra
+    thread, enquanto ele roda, levantaria `ValueError: generator already executing`)."""
     try:
         for event in respond:
-            loop.call_soon_threadsafe(out_queue.put_nowait, event)
+            _put_nowait_if_loop_alive(loop, out_queue, event)
             if stop_event.is_set():
                 respond.close()
                 return
     except Exception as exc:  # noqa: BLE001 - nunca derruba a thread nem perde o erro
         logger.error("chat.agent_thread_failed", exc_info=exc)
-        loop.call_soon_threadsafe(
-            out_queue.put_nowait,
+        _put_nowait_if_loop_alive(
+            loop,
+            out_queue,
             ErrorEvent(code="internal_error", message=_GENERIC_ERROR_MESSAGE),
         )
-    loop.call_soon_threadsafe(out_queue.put_nowait, _DONE)
+    _put_nowait_if_loop_alive(loop, out_queue, _DONE)
 
 
 async def _chat_stream(
@@ -167,11 +185,15 @@ async def _chat_stream(
     event_bus: EventPublisher,
     session_id: str,
     message: str,
+    shutdown_event: asyncio.Event,
 ) -> AsyncIterator[str]:
     """Gera os frames SSE de um turno (`docs/api-contract.md` §1.4): `typing` →
     (`tool`)* → (`appointment`|`handoff`)* → (`token`)* → `done`, ou `error` terminal a
-    qualquer momento. Cancela o trabalho (`stop_event`) se o cliente desconectar — em
-    TODA saída do gerador (desconexão, fim normal ou exceção), via `finally`."""
+    qualquer momento. Cancela o trabalho (`stop_event`) se o cliente desconectar OU se
+    o PRÓPRIO servidor estiver desligando (`shutdown_event`, H2b, #35) — em TODA saída
+    do gerador (desconexão, shutdown, fim normal ou exceção), via `finally`. Sem o
+    `shutdown_event`, um turno em andamento fazia o uvicorn esperar para sempre por
+    esta conexão num `SIGTERM`, mesmo sem ninguém mais lendo o stream."""
     loop = asyncio.get_running_loop()
     out_queue: asyncio.Queue[object] = asyncio.Queue()
     stop_event = threading.Event()
@@ -190,11 +212,14 @@ async def _chat_stream(
     thread.start()
     try:
         while True:
+            if shutdown_event.is_set():
+                return
             if await request.is_disconnected():
                 return
-            try:
-                item = await asyncio.wait_for(out_queue.get(), timeout=_POLL_INTERVAL_SECONDS)
-            except TimeoutError:
+            item = await wait_for_item_or_shutdown(
+                out_queue, shutdown_event, _POLL_INTERVAL_SECONDS
+            )
+            if item is None:
                 continue
             if item is _DONE:
                 return
