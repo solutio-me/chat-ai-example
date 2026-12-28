@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/chat_colors.dart';
+import 'inline_markdown.dart';
 
 /// Who wrote a [MessageBubble].
 enum BubbleAuthor { customer, agent }
 
 /// One chat message: customer bubbles sit on the right, agent bubbles on the
 /// left. The semantics label is the message text, so the QA can read it
-/// through [automationId].
+/// through [automationId]. Agent text renders its `**bold**` runs
+/// ([InlineMarkdown]); customer text is shown as typed.
 class MessageBubble extends StatelessWidget {
   /// Creates a bubble.
   const MessageBubble({
@@ -40,6 +42,7 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = ChatColors.of(context);
     final isCustomer = author == BubbleAuthor.customer;
+    final shown = isCustomer ? text : InlineMarkdown.plain(text);
     final background = isCustomer ? colors.customerBubble : colors.agentBubble;
     final foreground = isCustomer
         ? colors.onCustomerBubble
@@ -52,7 +55,7 @@ class MessageBubble extends StatelessWidget {
       child: Semantics(
         identifier: automationId,
         container: true,
-        label: '${isCustomer ? 'You' : 'Barber House'}: $text',
+        label: '${isCustomer ? 'You' : 'Barber House'}: $shown',
         excludeSemantics: true,
         child: ConstrainedBox(
           key: ValueKey(automationId),
@@ -77,8 +80,13 @@ class MessageBubble extends StatelessWidget {
               ),
               child: Text.rich(
                 TextSpan(
-                  text: text,
+                  text: isCustomer ? text : null,
                   children: [
+                    if (!isCustomer)
+                      ...InlineMarkdown.spans(
+                        text,
+                        bold: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     if (streaming)
                       TextSpan(
                         text: ' |',
