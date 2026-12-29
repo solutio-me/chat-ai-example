@@ -51,6 +51,20 @@ def test_language_parameter_selects_the_reply_language() -> None:
     )
 
 
+def test_language_instruction_covers_handoff_summary_too() -> None:
+    """QA real (#44): o resumo do handoff chegou em inglês numa execução em
+    espanhol — o modelo seguiu o idioma dos exemplos do `POLICY_PREFIX` (sempre em
+    inglês) em vez do idioma da conversa. A instrução precisa cobrir explicitamente
+    o argumento `summary` de `handoff_to_human`, não só a resposta ao cliente."""
+    expected = (
+        "This also applies to the summary argument you pass to handoff_to_human: "
+        "write it in this same language"
+    )
+    assert expected in build_system_prompt(now=_NOW_A, retrieved_context=None, language="pt-BR")
+    assert expected in build_system_prompt(now=_NOW_A, retrieved_context=None, language="es")
+    assert expected in build_system_prompt(now=_NOW_A, retrieved_context=None, language="en")
+
+
 def test_prefix_is_stable_across_different_languages() -> None:
     """Ticket #44: o idioma vai só no sufixo dinâmico, nunca no `POLICY_PREFIX`
     estável (prompt caching, G2)."""

@@ -41,6 +41,7 @@ from barber_demo.application.ports import (
     Retriever,
     ToolExecutor,
 )
+from barber_demo.domain.i18n import SupportedLanguage
 from barber_demo.domain.retrieval_result import RetrievalResult
 
 _logger = logging.getLogger(__name__)
@@ -67,6 +68,24 @@ caso, segue com o que tiver)."""
 _APPOINTMENT_TOOLS = frozenset({"book_appointment", "cancel_appointment"})
 _HANDOFF_TOOL = "handoff_to_human"
 _BOOKING_TOOL = "book_appointment"
+
+_HANDOFF_FOLLOWUP_FALLBACK: dict[SupportedLanguage, str] = {
+    "en": "A team member will reach out to help you with this shortly.",
+    "pt-BR": "Um membro da nossa equipe vai entrar em contato para te ajudar com isso em breve.",
+    "es": "Un miembro de nuestro equipo se pondrá en contacto para ayudarte con esto en breve.",
+}
+"""Caso 7 (QA, ticket #44, achado real): depois de exaurir `_MAX_EMPTY_TEXT_RETRIES`
+com um `handoff_to_human` bem-sucedido neste turno, o texto final às vezes continua
+vazio (residual documentado ali: ~2% ao quadrado, ~0,04% das vezes — raro, mas o
+`_finish_turn` de hoje simplesmente não emite nenhum `TokenEvent` quando o texto é
+vazio, terminando o turno em silêncio total; foi o que o QA pegou 1x em 10 execuções
+de `make evals`). Pré-existente ao ticket #44 (o mecanismo de retry e sua taxa
+residual já estavam documentados antes, git diff confirma que `_MAX_EMPTY_TEXT_RETRIES`
+não mudou neste PR); a instrução nova de idioma no sufixo dinâmico só acrescenta
+texto à chamada, sem motivo para ela SER a causa. Em vez de arriscar mais uma
+rodada de evals para "confirmar" isso, a correção é determinística: se o handoff já
+aconteceu de verdade, o cliente SEMPRE lê uma frase confirmando isso — no idioma da
+sessão — nunca um turno mudo."""
 
 _BOOKING_CONFIRMATION_PHRASES: tuple[str, ...] = (
     "you're booked",
@@ -176,6 +195,7 @@ class AgentService:
         iterations = 0
         empty_text_retries = 0
         booked_this_turn = False
+        handoff_called_this_turn = False
 
         while True:
             try:
@@ -198,6 +218,9 @@ class AgentService:
                     continue
                 if iterations == 0 and mentions_a_refund(message):
                     yield from self._ensure_refund_handoff(session_id, message)
+                response = self._ensure_handoff_followup_text(
+                    session_id, response, handoff_called_this_turn
+                )
                 response = self._guard_against_phantom_booking(
                     session_id, response, booked_this_turn
                 )
@@ -251,6 +274,8 @@ class AgentService:
                 yield ToolEvent(name=call.name, status="ok" if result.ok else "error")
                 if call.name == _BOOKING_TOOL and result.ok:
                     booked_this_turn = True
+                if call.name == _HANDOFF_TOOL and result.ok:
+                    handoff_called_this_turn = True
                 domain_event = _tool_result_to_domain_event(call.name, result)
                 if domain_event is not None:
                     yield domain_event
@@ -298,6 +323,33 @@ class AgentService:
         domain_event = _tool_result_to_domain_event(_HANDOFF_TOOL, result)
         if domain_event is not None:
             yield domain_event
+
+    def _ensure_handoff_followup_text(
+        self, session_id: str, response: LlmResponse, handoff_called_this_turn: bool
+    ) -> LlmResponse:
+        """Rede de segurança determinística (caso 7, achado real do QA no ticket
+        #44): se `handoff_to_human` teve sucesso neste turno e o texto final, mesmo
+        depois de `_MAX_EMPTY_TEXT_RETRIES` tentativas, ainda está vazio, o cliente
+        nunca pode ler um turno mudo — `_finish_turn` só emite `TokenEvent` quando
+        `response.text` não é vazio. Troca por uma frase fixa, no idioma já
+        detectado da sessão (`SessionLanguageStore`), que nomeia a equipe cuidando
+        do caso — nunca cancela, nunca promete prazo, só confirma que alguém vai
+        aparecer, no mesmo espírito da guarda de `_guard_against_phantom_booking`.
+
+        Dispara só quando o handoff REALMENTE aconteceu neste turno (nunca mascara
+        um texto vazio sem relação com handoff, que continua saindo sem `TokenEvent`
+        como antes) e só quando o texto do modelo está mesmo vazio (nunca sobrescreve
+        uma resposta real, por mais curta que seja)."""
+        if response.text.strip() or not handoff_called_this_turn:
+            return response
+        _logger.warning(
+            "agent.empty_handoff_followup_fallback",
+            extra={"fields": {"session_id": session_id}},
+        )
+        return replace(
+            response,
+            text=_HANDOFF_FOLLOWUP_FALLBACK[self.language_store.language(session_id)],
+        )
 
     def _guard_against_phantom_booking(
         self, session_id: str, response: LlmResponse, booked_this_turn: bool

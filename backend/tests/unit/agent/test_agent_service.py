@@ -138,7 +138,10 @@ def test_empty_final_text_after_tool_call_retries_once() -> None:
 
 def test_empty_final_text_retry_is_capped() -> None:
     """Se todas as novas tentativas também vierem vazias, o turno termina mesmo
-    assim — nunca trava pedindo de novo indefinidamente."""
+    assim — nunca trava pedindo de novo indefinidamente. Caso 7 real (QA, #44): o
+    cliente nunca fica com um turno mudo depois de um handoff bem-sucedido — a
+    rede de segurança de `_ensure_handoff_followup_text` entra no lugar do texto
+    vazio que o modelo devolveu mesmo depois de esgotar as tentativas."""
     tool_call = ToolCall(id="call-1", name="handoff_to_human", arguments={"reason": "complaint"})
     llm = ScriptedLlmClient(
         [
@@ -160,9 +163,51 @@ def test_empty_final_text_retry_is_capped() -> None:
         ToolEvent,
         ToolEvent,
         HandoffEvent,
+        TokenEvent,
         DoneEvent,
     ]
     assert len(llm.calls) == 4
+    token = events[-2]
+    assert isinstance(token, TokenEvent)
+    assert "team member" in token.text
+    assert "reach out" in token.text
+
+
+def test_empty_final_text_fallback_uses_the_session_language() -> None:
+    """O fallback do caso 7 nunca sai fixo em inglês: usa o idioma já detectado da
+    sessão, igual à resposta normal do agente (ticket #44)."""
+    tool_call = ToolCall(id="call-1", name="handoff_to_human", arguments={"reason": "complaint"})
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text=""),
+            LlmResponse(text=""),
+            LlmResponse(text=""),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"handoff_to_human": ToolResult(ok=True, data={"handoff_id": "ho_1"})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Quiero hablar con alguien de su equipo, por favor"))
+
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert token.text == (
+        "Un miembro de nuestro equipo se pondrá en contacto para ayudarte con esto en breve."
+    )
+
+
+def test_empty_final_text_fallback_does_not_fire_without_a_successful_handoff() -> None:
+    """Sem handoff bem-sucedido neste turno, um texto final vazio continua saindo
+    sem `TokenEvent` — a rede de segurança é só para o caso 7, não mascara outro
+    texto vazio qualquer."""
+    llm = ScriptedLlmClient([LlmResponse(text=""), LlmResponse(text=""), LlmResponse(text="")])
+    service = _service(llm=llm)
+
+    events = list(service.respond("s1", "hello"))
+
+    assert [type(event) for event in events] == [TypingEvent, DoneEvent]
 
 
 def test_refund_without_any_tool_call_triggers_the_safety_net_handoff() -> None:
