@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/domain/appointment_card.dart';
-import '../../../../core/format/demo_format.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/time/business_time.dart';
@@ -28,27 +28,27 @@ class AppointmentCardView extends StatelessWidget {
   /// Whether the booking just arrived (highlighted).
   final bool fresh;
 
-  static const _weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-
   bool get _cancelled => appointment.status == AppointmentStatus.cancelled;
-
-  String get _statusLabel => _cancelled ? 'Cancelled' : 'Confirmed';
 
   @override
   Widget build(BuildContext context) {
     final id = StaffPanelIds.appointmentCard(appointment.confirmationId);
     final textTheme = Theme.of(context).textTheme;
+    final strings = AppStrings.of(context);
     final start = businessTime.wall(appointment.startAt);
-    final when = DemoFormat.dayAndTime(start);
-    final price = DemoFormat.usd(appointment.priceUsd);
+    final when = strings.dayAndTime(start);
+    final price = strings.usd(appointment.priceUsd);
     final minutes = appointment.duration.inMinutes;
+    final statusLabel = _cancelled
+        ? strings.statusCancelled
+        : strings.statusConfirmed;
     final label = [
-      if (fresh) 'New booking.',
-      'Customer: ${appointment.customerName}.',
-      'Service: ${appointment.service}, $minutes minutes.',
-      'When: $when.',
-      'Price: $price.',
-      'Status: ${_statusLabel.toLowerCase()}.',
+      if (fresh) strings.newBooking,
+      strings.customerLine(appointment.customerName),
+      strings.serviceLine(appointment.service, minutes),
+      strings.whenLine(when),
+      strings.priceLine(price),
+      strings.statusLine(statusLabel),
     ].join(' ');
 
     return Semantics(
@@ -62,7 +62,7 @@ class AppointmentCardView extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _DateBlock(weekday: _weekdays[start.weekday - 1], day: start.day),
+              _DateBlock(weekday: strings.weekdayShort(start), day: start.day),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -73,7 +73,7 @@ class AppointmentCardView extends StatelessWidget {
                       runSpacing: AppSpacing.xs,
                       children: [
                         Pill(
-                          text: _statusLabel,
+                          text: statusLabel,
                           icon: _cancelled
                               ? Icons.cancel_outlined
                               : Icons.check_circle_outline,
@@ -96,7 +96,7 @@ class AppointmentCardView extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      '${appointment.service} · $minutes min',
+                      strings.serviceAndMinutes(appointment.service, minutes),
                       style: textTheme.bodyLarge?.copyWith(
                         decoration: _cancelled
                             ? TextDecoration.lineThrough

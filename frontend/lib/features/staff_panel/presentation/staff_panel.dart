@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/di/core_providers.dart';
 import '../../../core/domain/appointment_card.dart';
 import '../../../core/domain/handoff_card.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../domain/staff_repository.dart';
@@ -79,6 +80,7 @@ class _PanelHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final strings = AppStrings.of(context);
     return Semantics(
       header: true,
       child: Row(
@@ -103,13 +105,13 @@ class _PanelHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Staff panel',
+                  strings.staffPanelTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.titleLarge?.copyWith(fontSize: 22),
                 ),
                 Text(
-                  'Signed in as Sam (staff)',
+                  strings.signedInAs,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.bodyMedium?.copyWith(
@@ -166,7 +168,7 @@ class _FeedNotice extends ConsumerWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    'Live updates paused. Reconnecting…',
+                    AppStrings.of(context).liveUpdatesPaused,
                     style: textTheme.bodyMedium?.copyWith(
                       color: AppPalette.badgeText,
                     ),
@@ -241,24 +243,23 @@ class _HandoffSectionState extends ConsumerState<_HandoffSection>
     final handoffs = ref.watch(handoffQueueProvider);
     final bookings = ref.watch(bookingsProvider).value ?? const [];
     final businessTime = ref.watch(businessTimeProvider);
+    final strings = AppStrings.of(context);
 
     return _Section(
-      title: 'Handoffs',
-      subtitle: 'Cases the assistant passed to a person',
+      title: strings.handoffsTitle,
+      subtitle: strings.handoffsSubtitle,
       count: handoffs.value?.length,
       body: switch (handoffs) {
         AsyncValue(:final List<HandoffCard> value) when value.isEmpty =>
-          const _EmptyState(
+          _EmptyState(
             id: StaffPanelIds.handoffsEmpty,
             icon: Icons.inbox_outlined,
-            title: 'No handoffs yet',
-            message:
-                'When the assistant should not decide alone (a refund, '
-                'a complaint), the case lands here with a summary.',
+            title: strings.noHandoffsTitle,
+            message: strings.noHandoffsMessage,
           ),
         AsyncValue(:final List<HandoffCard> value) => _CardList(
           id: StaffPanelIds.handoffList,
-          label: 'Handoff queue, ${value.length} queued',
+          label: strings.handoffQueueLabel(value.length),
           children: [
             for (final handoff in value)
               Appear(
@@ -276,7 +277,7 @@ class _HandoffSectionState extends ConsumerState<_HandoffSection>
         AsyncValue(hasError: true) when !handoffs.isLoading => _ErrorState(
           id: StaffPanelIds.handoffsError,
           retryId: StaffPanelIds.handoffsRetry,
-          message: 'Could not load the handoffs.',
+          message: strings.couldNotLoadHandoffs,
           onRetry: () => ref.invalidate(handoffQueueProvider),
         ),
         _ => const _Loading(),
@@ -333,22 +334,23 @@ class _BookingSectionState extends ConsumerState<_BookingSection>
   Widget build(BuildContext context) {
     final bookings = ref.watch(bookingsProvider);
     final businessTime = ref.watch(businessTimeProvider);
+    final strings = AppStrings.of(context);
 
     return _Section(
-      title: 'Bookings',
-      subtitle: 'Appointments the assistant booked',
+      title: strings.bookingsTitle,
+      subtitle: strings.bookingsSubtitle,
       count: bookings.value?.length,
       body: switch (bookings) {
         AsyncValue(:final List<AppointmentCard> value) when value.isEmpty =>
-          const _EmptyState(
+          _EmptyState(
             id: StaffPanelIds.appointmentsEmpty,
             icon: Icons.event_available_outlined,
-            title: 'No bookings yet',
-            message: 'Appointments booked in the chat show up here.',
+            title: strings.noBookingsTitle,
+            message: strings.noBookingsMessage,
           ),
         AsyncValue(:final List<AppointmentCard> value) => _CardList(
           id: StaffPanelIds.appointmentList,
-          label: 'Bookings, ${value.length} in total',
+          label: strings.bookingsLabel(value.length),
           children: [
             for (final booking in value)
               Appear(
@@ -365,7 +367,7 @@ class _BookingSectionState extends ConsumerState<_BookingSection>
         AsyncValue(hasError: true) when !bookings.isLoading => _ErrorState(
           id: StaffPanelIds.appointmentsError,
           retryId: StaffPanelIds.appointmentsRetry,
-          message: 'Could not load the bookings.',
+          message: strings.couldNotLoadBookings,
           onRetry: () => ref.invalidate(bookingsProvider),
         ),
         _ => const _Loading(),
@@ -589,7 +591,7 @@ class _ErrorState extends StatelessWidget {
               child: TextButton(
                 key: ValueKey(retryId),
                 onPressed: onRetry,
-                child: const Text('Retry'),
+                child: Text(AppStrings.of(context).retry),
               ),
             ),
           ],

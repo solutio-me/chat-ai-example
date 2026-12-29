@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/automation/automation_ids.dart';
+import '../core/l10n/app_strings.dart';
+import '../core/l10n/ui_language_provider.dart';
 import '../core/theme/app_palette.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/theme/chat_colors.dart';
 import 'demo_badge.dart';
+import 'language_picker.dart';
 
 /// The app frame: header with the badge, chat on the left and the staff panel
 /// on the right. Below [AppBreakpoints.split] the panel stacks under the chat.
@@ -23,15 +27,16 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ChatColors.of(context);
+    final strings = AppStrings.of(context);
     final chatArea = _Area(
       id: AutomationIds.chatArea,
-      label: 'Customer chat',
+      label: strings.customerChatArea,
       color: colors.chatBackground,
       child: chat,
     );
     final panelArea = _Area(
       id: AutomationIds.staffPanel,
-      label: 'Staff panel',
+      label: strings.staffPanelArea,
       color: colors.panelBackground,
       child: staffPanel,
     );
@@ -67,15 +72,19 @@ class AppShell extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
+class _Header extends ConsumerWidget {
   const _Header();
 
   /// Below this width the badge moves under the title instead of beside it.
   static const _compactWidth = 560.0;
 
+  /// The same, when the language picker sits in the header too.
+  static const _compactWidthWithPicker = 1040.0;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
+    final showPicker = ref.watch(uiLanguageOptionsProvider).showPicker;
     final title = Row(
       children: [
         const ExcludeSemantics(
@@ -98,7 +107,7 @@ class _Header extends StatelessWidget {
                 style: textTheme.titleLarge?.copyWith(color: Colors.white),
               ),
               Text(
-                'Chat simulator',
+                AppStrings.of(context).chatSimulator,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.bodySmall?.copyWith(color: Colors.white70),
@@ -123,20 +132,36 @@ class _Header extends StatelessWidget {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              if (constraints.maxWidth < _compactWidth) {
+              final compactBelow = showPicker
+                  ? _compactWidthWithPicker
+                  : _compactWidth;
+              if (constraints.maxWidth < compactBelow) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     title,
                     const SizedBox(height: AppSpacing.sm),
-                    const DemoBadge(),
+                    Wrap(
+                      spacing: AppSpacing.md,
+                      runSpacing: AppSpacing.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const DemoBadge(),
+                        if (showPicker) const LanguagePicker(),
+                      ],
+                    ),
                   ],
                 );
               }
               return Row(
                 children: [
                   Expanded(child: title),
-                  const SizedBox(width: AppSpacing.sm),
+                  if (showPicker) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    const LanguagePicker(),
+                    const SizedBox(width: AppSpacing.md),
+                  ] else
+                    const SizedBox(width: AppSpacing.sm),
                   const DemoBadge(),
                 ],
               );

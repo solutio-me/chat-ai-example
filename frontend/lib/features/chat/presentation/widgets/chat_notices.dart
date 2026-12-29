@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/automation/automation_ids.dart';
 import '../../../../core/domain/handoff_card.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/network/api_failure.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -16,19 +17,11 @@ class HandoffNotice extends StatelessWidget {
 
   final HandoffCard card;
 
-  /// Short customer-facing label of [reason].
-  static String reasonLabel(HandoffReason reason) => switch (reason) {
-    HandoffReason.refund => 'Refund request',
-    HandoffReason.complaint => 'Complaint',
-    HandoffReason.lateCancellation => 'Late cancellation',
-    HandoffReason.outOfScope => 'Question for our team',
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final id = AutomationIds.handoffNotice(card.handoffId);
-    final text = 'Passed to our team · ${reasonLabel(card.reason)}';
+    final text = AppStrings.of(context).passedToTeam(card.reason);
     return Center(
       child: Semantics(
         identifier: id,
@@ -78,24 +71,16 @@ class HandoffNotice extends StatelessWidget {
 /// Inline error under the failed message, with a "Try again" button when
 /// sending it again can help.
 class ChatErrorNotice extends StatelessWidget {
-  /// Creates the notice; [onRetry] sends the failed message again, and a
-  /// `null` [onRetry] hides the button.
-  const ChatErrorNotice({
-    required this.onRetry,
-    this.text = ChatErrorNotice.genericText,
-    super.key,
-  });
+  /// Creates the notice showing [text]; [onRetry] sends the failed message
+  /// again, and a `null` [onRetry] hides the button.
+  const ChatErrorNotice({required this.text, required this.onRetry, super.key});
 
-  /// The text of most failures (also asserted by tests and the QA).
-  static const genericText = 'Something went wrong, try again.';
-
-  /// The text of a message the server rejected as too long (HTTP 413).
-  static const tooLongText =
-      'Your message is too long. Please keep it under 2000 characters.';
-
-  /// The text shown for a failure with error [code] (one of `ApiErrorCode`).
-  static String textFor(String? code) =>
-      code == ApiErrorCode.messageTooLong ? tooLongText : genericText;
+  /// The text shown for a failure with error [code] (one of `ApiErrorCode`):
+  /// the too-long message for HTTP 413, the generic one otherwise.
+  static String textFor(AppStrings strings, String? code) =>
+      code == ApiErrorCode.messageTooLong
+      ? strings.errorTooLong
+      : strings.errorGeneric;
 
   /// The message shown.
   final String text;
@@ -157,7 +142,7 @@ class ChatErrorNotice extends StatelessWidget {
                     key: const ValueKey(AutomationIds.chatRetry),
                     onPressed: retry,
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Try again'),
+                    label: Text(AppStrings.of(context).tryAgain),
                   ),
                 ),
             ],

@@ -41,11 +41,3 @@ abstract final class StaffColors {
         ),
       };
 }
-
-/// English label of a handoff reason, such as `Refund`.
-String reasonLabel(HandoffReason reason) => switch (reason) {
-  HandoffReason.refund => 'Refund',
-  HandoffReason.complaint => 'Complaint',
-  HandoffReason.lateCancellation => 'Late cancellation',
-  HandoffReason.outOfScope => 'Out of scope',
-};

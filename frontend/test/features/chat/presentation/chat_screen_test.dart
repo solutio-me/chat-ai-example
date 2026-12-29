@@ -5,10 +5,10 @@ import 'package:barber_house_demo/app/fake/scripted_backend.dart';
 import 'package:barber_house_demo/app/providers.dart';
 import 'package:barber_house_demo/core/automation/automation_ids.dart';
 import 'package:barber_house_demo/core/config/app_config.dart';
+import 'package:barber_house_demo/core/l10n/app_strings.dart';
 import 'package:barber_house_demo/features/chat/chat_providers.dart';
 import 'package:barber_house_demo/features/chat/domain/chat_event.dart';
 import 'package:barber_house_demo/features/chat/domain/chat_repository.dart';
-import 'package:barber_house_demo/features/chat/presentation/widgets/chat_notices.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -234,7 +234,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(errorNotice, findsOneWidget);
-      expect(find.text(ChatErrorNotice.genericText), findsOneWidget);
+      expect(find.text(AppStrings.en.errorGeneric), findsOneWidget);
       expect(agent(1), findsNothing, reason: 'the partial reply is dropped');
       expect(fieldEnabled(tester), isTrue, reason: 'the chat stays usable');
 
@@ -299,8 +299,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(ChatErrorNotice.tooLongText), findsOneWidget);
-      expect(find.text(ChatErrorNotice.genericText), findsNothing);
+      expect(find.text(AppStrings.en.errorTooLong), findsOneWidget);
+      expect(find.text(AppStrings.en.errorGeneric), findsNothing);
       expect(
         retryButton,
         findsNothing,

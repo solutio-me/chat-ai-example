@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/app_spacing.dart';
 import 'staff_colors.dart';
@@ -106,12 +107,9 @@ class NewPill extends StatelessWidget {
   /// Creates the pill.
   const NewPill({super.key});
 
-  /// The pill text.
-  static const text = 'New';
-
   @override
-  Widget build(BuildContext context) => const Pill(
-    text: text,
+  Widget build(BuildContext context) => Pill(
+    text: AppStrings.of(context).newPill,
     background: StaffColors.freshPill,
     foreground: StaffColors.onFreshPill,
   );

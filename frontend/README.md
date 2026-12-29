@@ -90,6 +90,17 @@ document.querySelector('[flt-semantics-identifier="chat-area"]')   // área do c
 document.querySelector('[flt-semantics-identifier="staff-panel"]') // painel
 ```
 
+## Idioma da interface (i18n, ticket #45)
+
+Os textos fixos do chat e do painel ficam em `core/l10n/app_strings.dart`, em inglês (padrão), pt-BR e espanhol, lidos com `AppStrings.of(context)`. São três tabelas escritas à mão, sem `intl` nem geração de código. O seletor "Idioma da interface" no cabeçalho (`language-picker`, opções `language-option-en|pt-BR|es`) troca os textos na hora, sem perder a conversa.
+
+O idioma da interface é independente do idioma da conversa. As respostas do agente, o resumo do handoff e os nomes de serviço vêm do backend e não são traduzidos aqui. O selo "demo with fictional data" fica sempre em inglês.
+
+Parâmetros de URL:
+
+- `?ui=pt-BR` (ou `es`, `en`): abre já nesse idioma.
+- `?picker=off`: esconde o seletor. Em inglês, o cabeçalho fica idêntico ao de antes do #45 (use na gravação em inglês se o quadro não puder mudar).
+
 ## Sem rede em runtime
 
 - Fonte **Inter** empacotada em `assets/fonts/inter` (licença OFL em `OFL.txt`), usada como fonte padrão do tema: o Flutter não busca fontes no CDN.

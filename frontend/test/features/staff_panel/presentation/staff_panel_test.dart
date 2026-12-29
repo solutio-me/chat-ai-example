@@ -6,12 +6,12 @@ import 'package:barber_house_demo/app/providers.dart';
 import 'package:barber_house_demo/core/config/app_config.dart';
 import 'package:barber_house_demo/core/domain/appointment_card.dart';
 import 'package:barber_house_demo/core/domain/handoff_card.dart';
+import 'package:barber_house_demo/core/l10n/app_strings.dart';
 import 'package:barber_house_demo/core/theme/app_theme.dart';
 import 'package:barber_house_demo/features/chat/chat_providers.dart';
 import 'package:barber_house_demo/features/staff_panel/domain/staff_repository.dart';
 import 'package:barber_house_demo/features/staff_panel/presentation/staff_panel.dart';
 import 'package:barber_house_demo/features/staff_panel/presentation/staff_panel_ids.dart';
-import 'package:barber_house_demo/features/staff_panel/presentation/widgets/card_frame.dart';
 import 'package:barber_house_demo/features/staff_panel/staff_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -173,7 +173,7 @@ void main() {
       // Technical ids stay out of the recording.
       expect(find.textContaining('ho_0001'), findsNothing);
       // Data already there when the panel opens is not "new".
-      expect(find.text(NewPill.text), findsNothing);
+      expect(find.text(AppStrings.en.newPill), findsNothing);
     });
 
     testWidgets('shows one booking with service, time and price', (
@@ -244,7 +244,7 @@ void main() {
       await emit(tester, repository, handoffs: [handoff()]);
 
       expect(byId(StaffPanelIds.handoffsEmpty), findsNothing);
-      expect(find.text(NewPill.text), findsOneWidget);
+      expect(find.text(AppStrings.en.newPill), findsOneWidget);
       final semantics = tester.getSemantics(
         find.bySemanticsIdentifier(StaffPanelIds.handoffCard('ho_0001')),
       );
@@ -254,7 +254,7 @@ void main() {
       // The highlight fades after a while; the card stays.
       await tester.pump(highlight);
       await tester.pumpAndSettle();
-      expect(find.text(NewPill.text), findsNothing);
+      expect(find.text(AppStrings.en.newPill), findsNothing);
       expect(byId(StaffPanelIds.handoffCard('ho_0001')), findsOneWidget);
       handle.dispose();
     });
@@ -277,10 +277,10 @@ void main() {
         ],
       );
 
-      expect(find.text(NewPill.text), findsOneWidget);
+      expect(find.text(AppStrings.en.newPill), findsOneWidget);
       final newPill = find.descendant(
         of: byId(StaffPanelIds.appointmentCard('apt_0002')),
-        matching: find.text(NewPill.text),
+        matching: find.text(AppStrings.en.newPill),
       );
       expect(newPill, findsOneWidget);
       await tester.pump(highlight);
@@ -503,7 +503,7 @@ void main() {
       final card = byId(StaffPanelIds.handoffCard('ho_0001'));
       expect(card, findsOneWidget);
       expect(
-        find.descendant(of: card, matching: find.text(NewPill.text)),
+        find.descendant(of: card, matching: find.text(AppStrings.en.newPill)),
         findsOneWidget,
       );
       expect(

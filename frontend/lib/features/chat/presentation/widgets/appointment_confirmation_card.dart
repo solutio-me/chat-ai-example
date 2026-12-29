@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/automation/automation_ids.dart';
 import '../../../../core/di/core_providers.dart';
 import '../../../../core/domain/appointment_card.dart';
-import '../../../../core/format/demo_format.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/app_spacing.dart';
 
@@ -26,9 +26,10 @@ class AppointmentConfirmationCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final strings = AppStrings.of(context);
     final wall = ref.watch(businessTimeProvider).wall(card.startAt);
-    final when = DemoFormat.dayAndTime(wall);
-    final price = DemoFormat.usd(card.priceUsd);
+    final when = strings.dayAndTime(wall);
+    final price = strings.usd(card.priceUsd);
     final id = AutomationIds.appointmentCard(card.confirmationId);
 
     return Align(
@@ -36,9 +37,12 @@ class AppointmentConfirmationCard extends ConsumerWidget {
       child: Semantics(
         identifier: id,
         container: true,
-        label:
-            'Booking confirmed for ${card.customerName}: '
-            '${card.service}, $when, $price.',
+        label: strings.bookingConfirmedFor(
+          card.customerName,
+          card.service,
+          when,
+          price,
+        ),
         excludeSemantics: true,
         child: ConstrainedBox(
           key: ValueKey(id),
@@ -65,7 +69,7 @@ class AppointmentConfirmationCard extends ConsumerWidget {
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
-                            'Booking confirmed',
+                            strings.bookingConfirmed,
                             style: theme.textTheme.titleMedium?.copyWith(
                               color: Colors.white,
                             ),
@@ -82,15 +86,19 @@ class AppointmentConfirmationCard extends ConsumerWidget {
                     children: [
                       _Row(
                         icon: Icons.content_cut,
-                        label: 'Service',
+                        label: strings.serviceLabel,
                         value: card.service,
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      _Row(icon: Icons.event, label: 'When', value: when),
+                      _Row(
+                        icon: Icons.event,
+                        label: strings.whenLabel,
+                        value: when,
+                      ),
                       const SizedBox(height: AppSpacing.md),
                       _Row(
                         icon: Icons.sell_outlined,
-                        label: 'Price',
+                        label: strings.priceLabel,
                         value: price,
                       ),
                       const SizedBox(height: AppSpacing.md),
