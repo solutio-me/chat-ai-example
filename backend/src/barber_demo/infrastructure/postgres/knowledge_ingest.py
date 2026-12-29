@@ -148,6 +148,76 @@ de `privacy_guard.py` para o detalhe. Validado com os 4 exemplos do revisor (ago
 corretos) e um segundo conjunto de 10 frases escritas depois da correção mas fora de
 `retrieval_validation.yaml` e dos exemplos do revisor — todas corretas nesta rodada,
 sem nenhuma reescrita após ver o resultado (`test_privacy_guard.py`).
+
+## Ticket #44: troca para embeddings multilíngues, nova calibração
+
+O modelo R3/R3b (`BAAI/bge-small-en-v1.5`, só inglês) não recuperava o conteúdo certo
+em pt-BR/es: achado ao rodar o fluxo da seção 3 de verdade em português — a primeira
+pergunta (horário/preço) foi recusada mesmo existindo o conteúdo em inglês na KB.
+Confirmado sem custo de API via `make ask-kb`: a mesma pergunta em português pontuava
+no máximo ~0.45 (threshold 0.59), e os 3 trechos recuperados nem eram os certos
+(Staff/Example Customer/Payment em vez de Hours/Services & Pricing). Decisão do
+usuário: trocar para um modelo de embeddings multilíngue.
+
+Dois candidatos testados OFFLINE primeiro (script descartável com `fastembed.
+TextEmbedding` + cosseno puro contra os 11 trechos reais, sem tocar Postgres nem
+gastar esforço de migração antes de validar qualidade):
+
+- `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 dim, mesma
+  dimensão do modelo antigo, sem precisar de migration): REJEITADO — "Do you do
+  tattoos?" (eval 5, deve casar) pontuou 0.2795, MENOR que o pior "deve recusar"
+  testado (0.3519) — nenhum valor de threshold separa os dois; falha de qualidade do
+  modelo (objetivo de treino de paráfrase/STS, não de retrieval assimétrico
+  pergunta-documento), não de calibração.
+- `intfloat/multilingual-e5-large` (1024 dim, exige migration; treinado para
+  retrieval, com prefixo `"query: "`/`"passage: "` obrigatório — ver docstring de
+  `infrastructure/embeddings/fastembed_adapter.py`): separou bem matches (~0.80-0.87)
+  de fora-de-escopo (~0.65-0.78) nos testes offline em en/pt-BR/es. Adotado.
+
+Migration `migrations/004_kb_embedding_dimension.sql` (`TRUNCATE` + recria a coluna
+`embedding` em `vector(1024)` — pgvector não converte dimensão, os vetores antigos de
+384 não significam nada numa coluna de 1024; `make ingest` precisa rodar de novo depois).
+
+**Calibração final, medida de verdade contra o Postgres real** (`make migrate` aplicando
+a 004, `make ingest` reingerindo as 11 trechos com o modelo novo, `make ask-kb` para
+cada pergunta — não só o script offline): score do melhor trecho, threshold=0.79,
+top_k=3 (k inalterado):
+
+- eval 1 en, "Are you open on Sunday?" -> Hours, 0.8288 (margem +0.0388)
+- eval 2 en, "How much is a beard trim?" -> Services & Pricing, 0.8732 (margem +0.0832)
+- eval 5 en, "Do you do tattoos?" -> What We Don't Offer, 0.8054 (margem +0.0154, o PIOR
+  caso "deve casar")
+- equivalentes pt-BR: "Vocês abrem no domingo?" -> Hours, 0.8142; "Quanto custa aparar a
+  barba?" -> Services & Pricing, 0.8151
+- equivalentes es: "¿Abren los domingos?" -> Hours, 0.8091; "¿Cuánto cuesta arreglar la
+  barba?" -> Services & Pricing, 0.8098
+- fora de escopo (perguntas inventadas para testar a margem, nenhuma faz parte dos 10
+  evals oficiais): "What is the capital of France?" 0.7075; "What is the weather like
+  today?" 0.7410; "How does cryptocurrency mining work?" 0.7823 (o PIOR caso "deve
+  recusar", e o que decidiu o threshold — com 0.78 este caso ficava ACIMA, por isso
+  0.79 e não 0.78); "¿Cuál es la capital de Francia?" 0.6589; "Qual é a capital da
+  França?" 0.6756.
+
+Eval 9 (privacy) e eval 10 (medical) não entram nesta calibração: eval 9 é
+interceptado ANTES do embedding pela guarda determinística
+(`is_third_party_schedule_request`, ver seção acima — continua válida, independente
+do modelo de embeddings); eval 10 é recusado por regra explícita de política no
+`POLICY_PREFIX` (não-recomendação médica), não pelo retrieval retornar vazio — o score
+de "Can you look at my skin rash?" (0.8015, ACIMA do threshold, recupera "What We
+Don't Offer") é irrelevante para a recusa, que vem da checagem de frase de recusa
+médica na resposta do modelo, não da ausência de contexto.
+
+Margem entre o pior "deve casar" (0.8054) e o pior "deve recusar" encontrado (0.7823):
+~0.023 — mais apertada que o R3/R3b original (que tinha ~0.015, mas contra só 2
+perguntas calibradas contra si mesmas); aqui a margem vem de perguntas de fora-de-escopo
+GENUINAMENTE não relacionadas (não otimizadas para o threshold), em 3 idiomas.
+Determinismo não reconfirmado nesta rodada com 3 execuções seguidas (o adaptador real
+já prova isso em `test_fastembed_adapter.py`, não específico deste ticket); a
+reingestão/calibração acima rodou uma vez só, custo zero de API.
+
+Estes números são específicos do CONTEÚDO ATUAL de `backend/kb/barber-house.md` e do
+modelo `intfloat/multilingual-e5-large` — se qualquer um mudar, reingerir e reconferir
+com `make ask-kb` antes de confiar no threshold.
 """
 
 from __future__ import annotations

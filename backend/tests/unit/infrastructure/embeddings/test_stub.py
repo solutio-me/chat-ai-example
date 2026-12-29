@@ -16,7 +16,6 @@ def test_satisfies_embedding_model_port() -> None:
 
 
 def test_vector_has_expected_dimension_and_is_normalized() -> None:
-    assert EMBEDDING_DIMENSION == 384
     vector = StubEmbeddingModel().embed("How much is a haircut?")
     assert len(vector) == EMBEDDING_DIMENSION
     norm = math.sqrt(sum(value * value for value in vector))

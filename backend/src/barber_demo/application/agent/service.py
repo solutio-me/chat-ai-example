@@ -18,8 +18,9 @@ import json
 import logging
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from barber_demo.application.agent.language import SessionLanguageStore
 from barber_demo.application.agent.prompts import build_system_prompt
 from barber_demo.application.events import (
     AgentEvent,
@@ -127,6 +128,12 @@ class AgentService:
     tools: Sequence[ToolSchema] = ()
     max_tool_iterations: int = DEFAULT_MAX_TOOL_ITERATIONS
     top_k: int = DEFAULT_TOP_K
+    language_store: SessionLanguageStore = field(default_factory=SessionLanguageStore)
+    """Idioma de resposta por sessão (ticket #44) — detectado por um passo
+    determinístico (nunca o modelo) antes de montar o system prompt de cada turno.
+    Default de fábrica (não compartilhado entre instâncias de `AgentService`, cada
+    uma tem o seu) é suficiente para a demo; injetável só para os testes
+    observarem/pré-semear o estado de uma sessão."""
 
     def respond(self, session_id: str, message: str) -> Iterator[AgentEvent]:
         """Gera o fluxo de `AgentEvent` de um turno. Nunca levanta: qualquer falha —
@@ -155,9 +162,14 @@ class AgentService:
         user_message = LlmMessage(role="user", content=message)
         self.conversation_store.append(session_id, user_message)
 
+        # Passo determinístico e separado do agente (ticket #44): nunca o modelo
+        # decide o idioma de resposta. Mensagem ambígua mantém o idioma já
+        # conhecido da sessão (ou o padrão `en`) — ver `SessionLanguageStore`.
+        self.language_store.remember(session_id, message)
         system_prompt = build_system_prompt(
             now=self.clock.now(),
             retrieved_context=self._retrieve_context(message),
+            language=self.language_store.language(session_id),
         )
 
         messages: list[LlmMessage] = [*history, user_message]

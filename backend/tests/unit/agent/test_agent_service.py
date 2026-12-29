@@ -843,3 +843,70 @@ def test_booking_policy_question_does_not_trigger_the_guard() -> None:
 
     token = next(event for event in events if isinstance(event, TokenEvent))
     assert token.text == "Sure, I can check available times — what day works for you?"
+
+
+def test_language_defaults_to_english_without_diagnostic_words() -> None:
+    """Ticket #44: nenhuma palavra diagnóstica de pt-BR/es na mensagem mantém o
+    idioma padrão (inglês) — garante que os 10 evals, todos em inglês, continuam
+    sem mudança de comportamento."""
+    llm = ScriptedLlmClient([LlmResponse(text="We're open 9am-7pm Monday to Saturday.")])
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Jordan Diaz"))
+
+    assert "Reply language: English" in llm.calls[0].system
+
+
+def test_language_switches_to_portuguese_when_customer_writes_in_portuguese() -> None:
+    llm = ScriptedLlmClient([LlmResponse(text="Estamos abertos de segunda a sábado.")])
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Olá, você poderia me dizer o horário de amanhã?"))
+
+    assert "Reply language: Brazilian Portuguese (pt-BR)" in llm.calls[0].system
+
+
+def test_language_switches_to_spanish_when_customer_writes_in_spanish() -> None:
+    llm = ScriptedLlmClient([LlmResponse(text="Estamos abiertos de lunes a sábado.")])
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Hola, ¿usted podría decirme el horario de mañana?"))
+
+    assert "Reply language: Spanish (es)" in llm.calls[0].system
+
+
+def test_language_is_sticky_across_an_ambiguous_followup() -> None:
+    """Uma resposta curta e ambígua do cliente ("3pm") não deve trocar o idioma já
+    detectado numa mensagem anterior da mesma sessão de volta para o padrão."""
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="Claro, ¿a qué hora le viene bien?"),
+            LlmResponse(text="Perfecto, reservado para las 3pm."),
+        ]
+    )
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Hola, ¿usted tiene horario disponible mañana?"))
+    list(service.respond("s1", "3pm"))
+
+    assert "Reply language: Spanish (es)" in llm.calls[0].system
+    assert "Reply language: Spanish (es)" in llm.calls[1].system
+
+
+def test_system_prefix_stable_regardless_of_detected_language() -> None:
+    """O prefixo estável (`POLICY_PREFIX`) não pode variar com o idioma detectado —
+    critério de prompt caching (G2) e de estabilidade (G1), agora também sob #44."""
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="We're open 9am-7pm."),
+            LlmResponse(text="Estamos abertos das 9h às 19h."),
+        ]
+    )
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "What are your hours?"))
+    list(service.respond("s2", "Você poderia me dizer o horário de funcionamento?"))
+
+    prefix_len = len(POLICY_PREFIX)
+    assert llm.calls[0].system[:prefix_len] == POLICY_PREFIX
+    assert llm.calls[1].system[:prefix_len] == POLICY_PREFIX

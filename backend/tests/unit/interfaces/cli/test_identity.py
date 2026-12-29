@@ -23,6 +23,19 @@ def test_extract_customer_name_returns_none_for_empty_name() -> None:
     assert extract_customer_name("My name is .") is None
 
 
+def test_extract_customer_name_from_portuguese_message() -> None:
+    """Ticket #44: sem isso, uma conversa em pt-BR nunca teria `customer_name`
+    aprendido, e `book_appointment`/`cancel_appointment`/`handoff_to_human`
+    recusariam por `customer_name_required` mesmo com o cliente já identificado."""
+    assert extract_customer_name("15h, por favor. Meu nome é Alex Demo.") == "Alex Demo"
+    assert extract_customer_name("Oi, me chamo Alex Demo.") == "Alex Demo"
+
+
+def test_extract_customer_name_from_spanish_message() -> None:
+    assert extract_customer_name("A las 3, por favor. Mi nombre es Alex Demo.") == "Alex Demo"
+    assert extract_customer_name("Hola, me llamo Alex Demo.") == "Alex Demo"
+
+
 def test_store_remembers_name_for_its_own_session_only() -> None:
     store = SessionIdentityStore()
 

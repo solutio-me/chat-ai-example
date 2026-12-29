@@ -22,6 +22,7 @@ from barber_demo.infrastructure.embeddings.constants import EMBEDDING_DIMENSION
 from barber_demo.infrastructure.embeddings.fastembed_adapter import (
     DEFAULT_CACHE_DIR,
     FastEmbedAdapter,
+    _requires_e5_prefix,
 )
 
 _CALIBRATION_TEXT = "How much is a haircut?"
@@ -31,6 +32,34 @@ _PROBE_SCRIPT = Path(__file__).parent / "_subprocess_probe.py"
 def test_fails_clearly_when_cache_empty_and_offline(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="make models"):
         FastEmbedAdapter(cache_dir=tmp_path / "empty-cache")
+
+
+def test_requires_e5_prefix_only_for_e5_family() -> None:
+    """Ticket #44: o prefixo `"query: "`/`"passage: "` é específico da família E5 —
+    aplicá-lo a outro modelo não ajudaria (não foi assim que foi treinado)."""
+    assert _requires_e5_prefix("intfloat/multilingual-e5-large") is True
+    assert _requires_e5_prefix("intfloat/multilingual-e5-small") is True
+    assert _requires_e5_prefix("BAAI/bge-small-en-v1.5") is False
+    assert (
+        _requires_e5_prefix("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+        is False
+    )
+
+
+@pytest.mark.slow
+def test_embed_and_embed_many_use_different_e5_prefixes_for_the_same_text(
+    _cache_ready: Path,
+) -> None:
+    """`embed()` (pergunta, prefixo `"query: "`) e `embed_many()` (documento,
+    prefixo `"passage: "`) devem produzir vetores DIFERENTES para o MESMO texto —
+    é a assimetria pergunta/documento que faz a família E5 funcionar bem no
+    retrieval; se os dois prefixos colapsassem no mesmo texto, isso indicaria que o
+    prefixo parou de ser aplicado."""
+    adapter = FastEmbedAdapter()
+    as_query = adapter.embed(_CALIBRATION_TEXT)
+    as_passage = adapter.embed_many([_CALIBRATION_TEXT])[0]
+    similarity = _cosine_similarity(as_query, as_passage)
+    assert similarity < 0.999, f"cos={similarity}: prefixo query/passage parece não aplicado"
 
 
 @pytest.fixture(scope="module")
@@ -67,10 +96,14 @@ def _cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
 def test_batch_preserves_input_order(_cache_ready: Path) -> None:
     """`batch[i]` deve corresponder a `texts[i]`, não a outra posição do lote.
 
-    Compara por similaridade de cosseno, não igualdade exata: o ONNX Runtime usa um
-    caminho numérico diferente conforme a forma do lote (tamanho/padding), então
-    `embed_many(texts)[i]` e `embed(texts[i])` podem divergir na 4ª-5ª casa decimal
-    mesmo sendo, semanticamente, o mesmíssimo vetor (cos ~0.999999) — isso não é a
+    Compara `embed_many(texts)` (lote) contra `embed_many([texto])` chamado um a um
+    (mesmo método, mesmo prefixo E5 de documento — ver docstring do módulo sobre
+    `embed()` vs `embed_many()` usarem prefixos diferentes desde o ticket #44; este
+    teste isola só o efeito do LOTE, não a diferença query/passage) por similaridade
+    de cosseno, não igualdade exata: o ONNX Runtime usa um caminho numérico diferente
+    conforme a forma do lote (tamanho/padding), então `embed_many(texts)[i]` e
+    `embed_many([texts[i]])[0]` podem divergir na 4ª-5ª casa decimal mesmo sendo,
+    semanticamente, o mesmíssimo vetor (cos ~0.999999) — isso não é a
     não-determinismo que o `threads=1` elimina (essa é sobre repetir a MESMA forma de
     chamada, provada em `test_same_text_yields_same_vector_...`), é só uma
     característica aceita de inferência em lote. Um bug de reordenação real apareceria
@@ -84,7 +117,7 @@ def test_batch_preserves_input_order(_cache_ready: Path) -> None:
         "Where are you located?",
     ]
     batch = adapter.embed_many(texts)
-    individually = [adapter.embed(text) for text in texts]
+    individually = [adapter.embed_many([text])[0] for text in texts]
 
     for i in range(len(texts)):
         own_similarity = _cosine_similarity(batch[i], individually[i])

@@ -23,20 +23,27 @@ from barber_demo.application.knowledge.privacy_guard import is_third_party_sched
 from barber_demo.application.ports import EmbeddingModel, KnowledgeRepository
 from barber_demo.domain.retrieval_result import RetrievalResult
 
-# Calibrados contra `backend/kb/retrieval_questions.yaml` (R1), rodando `make ask-kb`
-# para as 5 perguntas de referência (evals 1, 2, 5 — devem casar; 9, 10 — devem
-# recusar) sobre a base ingerida de verdade (11 trechos). Evidência e scores medidos,
-# docstring completo em `infrastructure/postgres/knowledge_ingest.py` (seção
-# "Calibração"). threshold=0.59 e top_k=3 mantidos sem mudança no R3b/#30: um reforço
-# de conteúdo (não do threshold) em "What We Don't Offer" aumentou a margem de eval 5
-# e 10; eval 1/2/9 ficaram no mesmo valor de antes (não pioraram) — uma tentativa de
-# movê-los via texto que ecoava as perguntas foi revertida por overfitting (rejeitada
-# em revisão). Validado também contra um conjunto escrito à parte
-# (`backend/kb/retrieval_validation.yaml`), incluindo um achado negativo registrado no
-# docstring de `knowledge_ingest.py`; reconferir com `make ask-kb` se
-# `backend/kb/barber-house.md` mudar de novo.
+# Recalibrados no ticket #44 para o novo modelo multilíngue (`intfloat/
+# multilingual-e5-large` — ver `infrastructure/embeddings/constants.py`), que produz
+# uma escala de similaridade bem diferente do modelo anterior (`BAAI/
+# bge-small-en-v1.5`): scores de match ficaram bem mais altos (~0.80-0.87), e
+# perguntas genuinamente fora de escopo também sobem bastante (~0.65-0.78) —
+# típico de modelos da família E5. threshold=0.79 e top_k=3: medido contra a base
+# ingerida de verdade (11 trechos) com `make ask-kb`, deixa toda pergunta que deve
+# casar (evals 1, 2, 5, em inglês/pt-BR/es) acima (pior caso 0.8054, "Do you do
+# tattoos?"), e perguntas fora de escopo abaixo (pior caso 0.7823, uma pergunta
+# sobre criptomoeda inventada para testar a margem — nenhum dos 10 evals testa
+# recusa por tópico genérico fora de escopo; os evals 9 e 10 são interceptados
+# ANTES do retrieval por mecanismos determinísticos separados — guarda de
+# privacidade e regra de política — então o próprio score deles é irrelevante para
+# esta calibração). Margem de ~0.023 entre os dois piores casos. Evidência e scores
+# completos no docstring de `infrastructure/postgres/knowledge_ingest.py` (seção
+# "Calibração", ticket #44). threshold/top_k do R3/R3b (0.59/3, modelo antigo)
+# ficam só como referência histórica no mesmo docstring — reconferir com
+# `make ask-kb` se `backend/kb/barber-house.md` mudar de novo, ou se o modelo de
+# embeddings mudar.
 DEFAULT_TOP_K = 3
-DEFAULT_SIMILARITY_THRESHOLD = 0.59
+DEFAULT_SIMILARITY_THRESHOLD = 0.79
 
 
 class KnowledgeRetriever:
