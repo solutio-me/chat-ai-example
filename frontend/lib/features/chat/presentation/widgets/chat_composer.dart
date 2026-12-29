@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/automation/automation_ids.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../chat_controller.dart';
 
@@ -14,7 +15,9 @@ import '../chat_controller.dart';
 /// changes during a turn, on purpose: on Flutter Web with semantics on
 /// (`main.dart`) reconfiguring a focused field throws a null check in
 /// `SemanticsTextEditingStrategy.applyConfiguration` and can leave the field
-/// unable to take text.
+/// unable to take text. The hint only changes with the interface language,
+/// and picking a language moves the focus to the picker first, so the field
+/// is never focused when it is reconfigured (checked in the browser, #45).
 class ChatComposer extends StatelessWidget {
   /// Creates the composer around [controller] and [focusNode].
   const ChatComposer({
@@ -43,6 +46,7 @@ class ChatComposer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = AppStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -71,10 +75,10 @@ class ChatComposer extends StatelessWidget {
                 maxLength: ChatController.maxMessageLength,
                 maxLengthEnforcement: MaxLengthEnforcement.enforced,
                 style: theme.textTheme.bodyLarge?.copyWith(fontSize: 18),
-                decoration: const InputDecoration(
-                  hintText: 'Type a message',
+                decoration: InputDecoration(
+                  hintText: strings.inputHint,
                   counterText: '',
-                  contentPadding: EdgeInsets.symmetric(
+                  contentPadding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.xl,
                     vertical: AppSpacing.lg,
                   ),
@@ -92,7 +96,7 @@ class ChatComposer extends StatelessWidget {
                 child: IconButton.filled(
                   key: const ValueKey(AutomationIds.chatSend),
                   onPressed: canSend ? _submit : null,
-                  tooltip: 'Send',
+                  tooltip: strings.send,
                   iconSize: 26,
                   padding: const EdgeInsets.all(AppSpacing.md + 2),
                   icon: const Icon(Icons.send),

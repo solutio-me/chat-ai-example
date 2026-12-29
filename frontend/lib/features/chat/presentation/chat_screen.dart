@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/automation/automation_ids.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_spacing.dart';
 import 'chat_controller.dart';
@@ -175,7 +176,7 @@ class _MessageList extends StatelessWidget {
                   ),
                   HandoffEntry(:final card) => HandoffNotice(card: card),
                   ErrorEntry(:final code) => ChatErrorNotice(
-                    text: ChatErrorNotice.textFor(code),
+                    text: ChatErrorNotice.textFor(AppStrings.of(context), code),
                     // Only the trailing error can be sent again (see
                     // ChatController.retry), and a message the server found
                     // too long would fail the same way.
@@ -213,6 +214,7 @@ class _EmptyChat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = AppStrings.of(context);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
@@ -226,13 +228,13 @@ class _EmptyChat extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              'Chat with Barber House',
+              strings.emptyChatTitle,
               textAlign: TextAlign.center,
               style: theme.textTheme.titleLarge,
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Ask about our hours and prices, or book a haircut.',
+              strings.emptyChatBody,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,

@@ -71,7 +71,7 @@ Porta em uso? `make demo DEMO_PORT=8001`.
 ## Como gravar
 
 1. `make doctor` até aparecer `OK`. Ele confere Docker, banco, base de conhecimento, modelo de embeddings, chave presente, relógio fixo (`NOW`), build web, portas, varredura de segredos nos arquivos versionados e que nada na tela cite a versão do modelo. **Ele nunca imprime o valor de uma chave.**
-2. `make reset-demo && make ingest` para começar do estado limpo, depois `make demo`.
+2. `make reset-demo && make ingest` para começar do estado limpo, depois `make demo`. Abra **<http://127.0.0.1:8000/?picker=off>**: o `?picker=off` esconde o seletor "Idioma da interface" e deixa o cabeçalho em inglês como na gravação. Sem ele o seletor aparece no cabeçalho. Para gravar a interface em português ou espanhol, use `?ui=pt-BR` ou `?ui=es` (combinável: `?ui=es&picker=off`); detalhes em `frontend/README.md`.
 3. Ensaie o fluxo de 5 a 6 mensagens (seção 3 da spec) **3 vezes seguidas** e confira que o resultado é o mesmo.
 4. Cena dos evals, no terminal: `make evals`.
 5. Antes de apertar gravar: nenhuma chave, token ou ID de conta visível na tela, e notificações do celular desligadas.

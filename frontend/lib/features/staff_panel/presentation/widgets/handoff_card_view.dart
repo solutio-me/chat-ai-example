@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/domain/appointment_card.dart';
 import '../../../../core/domain/handoff_card.dart';
-import '../../../../core/format/demo_format.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/time/business_time.dart';
@@ -37,46 +37,43 @@ class HandoffCardView extends StatelessWidget {
   /// Whether the handoff just arrived (highlighted).
   final bool fresh;
 
-  /// Name shown when the customer did not give one.
-  static const unnamedCustomer = 'Unnamed customer';
-
-  /// Who the queue belongs to.
+  /// Who the queue belongs to (a fictional staff member, not translated).
   static const assignee = 'Sam';
 
-  String get _customer => handoff.customerName ?? unnamedCustomer;
-
-  String get _received => DemoFormat.time(businessTime.wall(handoff.createdAt));
-
-  String get _bookingLine {
+  String _bookingLine(AppStrings strings) {
     final booking = this.booking;
     if (booking == null) {
-      return 'No booking on file';
+      return strings.noBookingOnFile;
     }
-    final when = DemoFormat.dayAndTime(businessTime.wall(booking.startAt));
-    return 'Booked: ${booking.service}, $when';
+    final when = strings.dayAndTime(businessTime.wall(booking.startAt));
+    return strings.bookedLine(booking.service, when);
   }
-
-  String get _semanticLabel => [
-    if (fresh) 'New handoff.',
-    'Handoff for $assignee.',
-    'Reason: ${reasonLabel(handoff.reason)}.',
-    'Customer: $_customer.',
-    'Received at $_received.',
-    'Status: queued.',
-    'Agent summary: ${handoff.summary}',
-    'Context: $_bookingLine.',
-  ].join(' ');
 
   @override
   Widget build(BuildContext context) {
     final id = StaffPanelIds.handoffCard(handoff.handoffId);
     final textTheme = Theme.of(context).textTheme;
     final (reasonBackground, reasonText) = StaffColors.reason(handoff.reason);
+    final strings = AppStrings.of(context);
+    final customer = handoff.customerName ?? strings.unnamedCustomer;
+    final received = strings.time(businessTime.wall(handoff.createdAt));
+    final reason = strings.reasonLabel(handoff.reason);
+    final bookingLine = _bookingLine(strings);
+    final semanticLabel = [
+      if (fresh) strings.newHandoff,
+      strings.handoffFor(assignee),
+      strings.reasonLine(reason),
+      strings.customerLine(customer),
+      strings.receivedAt(received),
+      strings.statusQueued,
+      strings.agentSummaryLine(handoff.summary),
+      strings.contextLine(bookingLine),
+    ].join(' ');
 
     return Semantics(
       identifier: id,
       container: true,
-      label: _semanticLabel,
+      label: semanticLabel,
       child: ExcludeSemantics(
         child: CardFrame(
           key: ValueKey(id),
@@ -93,7 +90,7 @@ class HandoffCardView extends StatelessWidget {
                       runSpacing: AppSpacing.xs,
                       children: [
                         Pill(
-                          text: reasonLabel(handoff.reason),
+                          text: reason,
                           icon: Icons.flag_outlined,
                           background: reasonBackground,
                           foreground: reasonText,
@@ -106,7 +103,7 @@ class HandoffCardView extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      _received,
+                      received,
                       maxLines: 1,
                       style: textTheme.bodyMedium?.copyWith(
                         color: AppPalette.inkMuted,
@@ -118,7 +115,7 @@ class HandoffCardView extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                _customer,
+                customer,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.titleLarge?.copyWith(fontSize: 21),
@@ -134,7 +131,7 @@ class HandoffCardView extends StatelessWidget {
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
-                      'Queued for $assignee',
+                      strings.queuedFor(assignee),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodyMedium?.copyWith(
@@ -145,7 +142,7 @@ class HandoffCardView extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
-              const Caption('Agent summary'),
+              Caption(strings.agentSummaryCaption),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 handoff.summary,
@@ -165,11 +162,11 @@ class HandoffCardView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Caption('Context'),
+                      Caption(strings.contextCaption),
                       const SizedBox(height: AppSpacing.xs),
                       _ContextLine(
                         icon: Icons.event_outlined,
-                        text: _bookingLine,
+                        text: bookingLine,
                       ),
                     ],
                   ),

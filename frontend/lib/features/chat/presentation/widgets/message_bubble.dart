@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/chat_colors.dart';
 import 'inline_markdown.dart';
@@ -55,7 +56,9 @@ class MessageBubble extends StatelessWidget {
       child: Semantics(
         identifier: automationId,
         container: true,
-        label: '${isCustomer ? 'You' : 'Barber House'}: $shown',
+        label:
+            '${isCustomer ? AppStrings.of(context).you : 'Barber House'}: '
+            '$shown',
         excludeSemantics: true,
         child: ConstrainedBox(
           key: ValueKey(automationId),

@@ -37,6 +37,12 @@ abstract final class AutomationIds {
   /// The "Try again" button of the inline error.
   static const chatRetry = 'chat-retry';
 
+  /// The "Idioma da interface" picker in the header.
+  static const languagePicker = 'language-picker';
+
+  /// The picker option of the language [tag] (`en`, `pt-BR`, `es`).
+  static String languageOption(String tag) => 'language-option-$tag';
+
   /// The [n]th customer bubble, counted from 1.
   static String customerMessage(int n) => 'chat-customer-message-$n';
 

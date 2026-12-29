@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/automation/automation_ids.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/chat_colors.dart';
 
@@ -14,19 +15,11 @@ class TypingIndicator extends StatelessWidget {
   /// Name of the running tool (`get_free_slots`...), or `null`.
   final String? activeTool;
 
-  /// The label shown for [tool].
-  static String labelFor(String? tool) => switch (tool) {
-    'get_free_slots' => 'Checking free times…',
-    'book_appointment' => 'Booking your appointment…',
-    'cancel_appointment' => 'Cancelling your appointment…',
-    'handoff_to_human' => 'Contacting our team…',
-    _ => 'typing…',
-  };
-
   @override
   Widget build(BuildContext context) {
     final colors = ChatColors.of(context);
-    final label = labelFor(activeTool);
+    final strings = AppStrings.of(context);
+    final label = strings.typing(activeTool);
     final style = Theme.of(context).textTheme.bodyLarge?.copyWith(
       fontSize: 16,
       fontStyle: FontStyle.italic,
@@ -38,7 +31,7 @@ class TypingIndicator extends StatelessWidget {
         identifier: AutomationIds.chatTyping,
         container: true,
         liveRegion: true,
-        label: 'Barber House is $label',
+        label: strings.typingSemantics(label),
         excludeSemantics: true,
         child: DecoratedBox(
           key: const ValueKey(AutomationIds.chatTyping),
