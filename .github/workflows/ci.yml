@@ -96,11 +96,13 @@ jobs:
           psql -h 127.0.0.1 -U demo -d barber_house_test -v ON_ERROR_STOP=1
           -c 'CREATE EXTENSION IF NOT EXISTS vector'
           -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
-      - name: pytest tests/integration (nenhum teste pode ser pulado)
+      - name: pytest tests/integration (só o teste do modelo de embeddings pode pular)
         run: |
           uv run pytest tests/integration -rs | tee pytest-integration.log
-          if grep -q "SKIPPED" pytest-integration.log; then
-            echo "::error::testes de integração foram pulados (banco inacessível?)"
+          # O modelo de embeddings não é baixado no CI: o único skip aceito é o do
+          # cache vazio. Qualquer outro (ex.: banco inacessível) reprova o job.
+          if grep '^SKIPPED' pytest-integration.log | grep -qv 'Cache de embeddings vazio'; then
+            echo "::error::testes de integração pulados por outro motivo (banco inacessível?)"
             exit 1
           fi
 
