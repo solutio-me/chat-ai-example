@@ -21,16 +21,27 @@ from __future__ import annotations
 
 import re
 
-_NAME_PATTERN = re.compile(r"(?i)\bmy name(?:'s| is)\s+([^.,!?;\n]+)")
+_NAME_PATTERN = re.compile(
+    r"(?i)\b(?:"
+    r"my name(?:'s| is)"
+    r"|meu nome é|me chamo"
+    r"|mi nombre es|me llamo"
+    r")\s+([^.,!?;\n]+)"
+)
 """Casa "my name is X"/"my name's X" (único jeito como o fluxo da seção 3 apresenta o
-nome do cliente, spec §3, msg 3: "3 pm, please. My name is Alex Demo."). O nome vai
-até a próxima pontuação ou fim da linha, nunca a frase inteira."""
+nome do cliente, spec §3, msg 3: "3 pm, please. My name is Alex Demo."), mais as
+mesmas frases fixas em pt-BR ("meu nome é X", "me chamo X") e es ("mi nombre es X",
+"me llamo X") — ticket #44: sem isso, `customer_name` nunca seria aprendido numa
+conversa em português ou espanhol, e `book_appointment`/`cancel_appointment`/
+`handoff_to_human` recusariam por `customer_name_required` mesmo quando o cliente já
+tinha se identificado. O nome vai até a próxima pontuação ou fim da linha, nunca a
+frase inteira."""
 
 
 def extract_customer_name(user_message: str) -> str | None:
     """Extrai um nome de cliente de `user_message` pela regra fixa acima, ou `None`
-    se o padrão não aparecer. Pura e determinística: mesma entrada, mesma saída
-    sempre, sem chamar o modelo."""
+    se nenhuma das frases (em en/pt-BR/es) aparecer. Pura e determinística: mesma
+    entrada, mesma saída sempre, sem chamar o modelo."""
     match = _NAME_PATTERN.search(user_message)
     if match is None:
         return None

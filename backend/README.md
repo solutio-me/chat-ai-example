@@ -63,10 +63,15 @@ determinístico para rodar só local (decisão registrada na memória do projeto
 sobre `fastembed` (ONNX), 100% local e sem chave:
 
 - `fastembed_adapter.FastEmbedAdapter` — adaptador real. `EMBEDDING_MODEL_NAME`
-  (`BAAI/bge-small-en-v1.5`) e `EMBEDDING_DIMENSION` (`384`, a dimensão da coluna
-  `vector(384)` que o R3 vai migrar) são constantes em `constants.py`, não variáveis de
-  ambiente — trocar o modelo sem atualizar a dimensão junto quebraria o adaptador, que
-  valida a forma do vetor contra essa constante a cada chamada.
+  (`intfloat/multilingual-e5-large`, multilíngue desde o ticket #44 — ver a KB em
+  inglês respondida em pt-BR/es) e `EMBEDDING_DIMENSION` (`1024`, a dimensão da
+  coluna `vector(1024)` que a migration `004` recria) são constantes em
+  `constants.py`, não variáveis de ambiente — trocar o modelo sem atualizar a
+  dimensão junto quebraria o adaptador, que valida a forma do vetor contra essa
+  constante a cada chamada. Modelos da família E5 exigem prefixar o texto com
+  `"query: "` (pergunta) ou `"passage: "` (documento) antes de embedar — por isso
+  `embed()` e `embed_many()` deixaram de ser a mesma chamada por baixo (ver
+  docstring do módulo).
 - Offline por padrão (`allow_download=False`): assume que o cache
   (`backend/.cache/fastembed/`, ignorado pelo git) já foi preenchido por `make models`
   e nunca acessa a rede sozinho — nem o app nem os testes dependem de internet.

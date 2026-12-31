@@ -1,16 +1,25 @@
 """Prompt do agente: prefixo ESTÁVEL (política + escopo) e sufixo dinâmico.
 
-O prefixo nunca muda entre chamadas — nem com `NOW`, nem com o contexto do RAG — para
-que (a) o teste de estabilidade (critério de aceite do G1) passe e (b) o prompt
-caching da Anthropic (`cache_control`, feito pelo G2) tenha algo fixo para cachear.
-Só a parte depois do separador varia por mensagem.
+O prefixo nunca muda entre chamadas — nem com `NOW`, nem com o contexto do RAG, nem
+com o idioma de resposta — para que (a) o teste de estabilidade (critério de aceite
+do G1) passe e (b) o prompt caching da Anthropic (`cache_control`, feito pelo G2)
+tenha algo fixo para cachear. Só a parte depois do separador varia por mensagem.
 
 Política (seção 6 da `docs/arquitetura-demo.md` e seção 3 da spec): a demo responde só
 sobre a barbearia fictícia "Barber House"; nunca inventa preço ou serviço fora do
 contexto recuperado; nunca cria desconto; reembolso e reclamação são **só** por
 transferência para um humano (`handoff_to_human`), e o agente nunca promete o
 resultado; nunca revela dados de outro cliente; conselho médico é recusado com a
-oferta de falar com uma pessoa da equipe; respostas em inglês, curtas.
+oferta de falar com uma pessoa da equipe; respostas curtas.
+
+Ticket #44 (idioma): o idioma de resposta não é mais fixo em inglês. Um passo
+dedicado e determinístico, fora deste módulo (`application/agent/language.py`,
+`SessionLanguageStore`), detecta o idioma do cliente ANTES do agente responder;
+`build_system_prompt` só recebe o resultado já decidido (`language`) e o injeta no
+sufixo DINÂMICO do prompt — nunca no `POLICY_PREFIX` estável, para não quebrar nem o
+teste de estabilidade nem o prompt caching. A base de conhecimento (RAG) continua só
+em inglês (decisão do usuário); é a instrução de idioma que pede ao modelo para
+traduzir qualquer fato citado dela.
 
 Ticket #39 (achado do frontend em 3 execuções reais do #10): três instruções novas
 para "o mesmo resultado visível em 3 execuções" — oferecer só os horários que
@@ -33,7 +42,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from barber_demo.domain.i18n import SupportedLanguage
+
 NO_CONTEXT_MARKER = "No relevant information found in the knowledge base."
+
+_LANGUAGE_DISPLAY_NAMES: dict[SupportedLanguage, str] = {
+    "en": "English",
+    "pt-BR": "Brazilian Portuguese (pt-BR)",
+    "es": "Spanish (es)",
+}
 
 POLICY_PREFIX = """\
 You are the chat assistant for Barber House, a fictional barbershop (this is a demo \
@@ -113,7 +130,7 @@ time below, as a calendar date. Reuse that exact same date for every tool call a
 it in this conversation — call book_appointment with the same date you already used \
 in get_free_slots (or that a tool result already confirmed), never recompute it a \
 second time from the words the customer used.
-- Keep replies short and in English.
+- Keep replies short.
 - When offering times from `get_free_slots`, use only the exact times it returned, \
 as short phrases (e.g. "3:00 PM", "Friday, June 19 at 3:00 PM") — never add a side \
 comment about business hours or closing time (e.g. do not write anything like \
@@ -132,11 +149,18 @@ follow up; after a successful `book_appointment`, confirm it).
 """
 
 
-def build_system_prompt(*, now: datetime, retrieved_context: str | None) -> str:
+def build_system_prompt(
+    *,
+    now: datetime,
+    retrieved_context: str | None,
+    language: SupportedLanguage = "en",
+) -> str:
     """Monta o system prompt: `POLICY_PREFIX` (estável) + parte dinâmica (`now`,
-    contexto do RAG). `retrieved_context` vazio/`None` vira `NO_CONTEXT_MARKER`
-    (base da recusa dos evals 5 e 10 — "recusa correta vale mais que resposta
-    inventada")."""
+    contexto do RAG, idioma de resposta). `retrieved_context` vazio/`None` vira
+    `NO_CONTEXT_MARKER` (base da recusa dos evals 5 e 10 — "recusa correta vale mais
+    que resposta inventada"). `language` já vem decidido por quem chama
+    (`SessionLanguageStore`, ticket #44) — este módulo só traduz o código (`en`,
+    `pt-BR`, `es`) para a instrução que o modelo lê, nunca detecta nada sozinho."""
     context = retrieved_context.strip() if retrieved_context else ""
     # Nome do dia da semana explícito (ex.: "Thursday"), não só a data ISO: reduz a
     # confusão observada entre dois dias mencionados na mesma conversa (ex.: o cliente
@@ -144,7 +168,14 @@ def build_system_prompt(*, now: datetime, retrieved_context: str | None) -> str:
     # o modelo às vezes tratava os dois como o mesmo dia ao computar `requested_at`).
     dynamic_suffix = (
         "\n---\n"
-        f"Current time: {now.strftime('%A, %Y-%m-%d %H:%M %z')} ({now.isoformat()})\n\n"
+        f"Current time: {now.strftime('%A, %Y-%m-%d %H:%M %z')} ({now.isoformat()})\n"
+        f"Reply language: {_LANGUAGE_DISPLAY_NAMES[language]}. Write your entire "
+        "reply to the customer in this language only, regardless of the language "
+        "used in your instructions or in the retrieved context below — translate "
+        "any fact you state from it, never leave part of your reply in another "
+        "language. This also applies to the summary argument you pass to "
+        "handoff_to_human: write it in this same language, in your own words — "
+        "never in English just because the examples above are in English.\n\n"
         "Retrieved context (use only this; cite it; if it does not answer the "
         "question, say so instead of guessing):\n"
         f"{context or NO_CONTEXT_MARKER}\n"

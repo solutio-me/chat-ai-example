@@ -8,6 +8,18 @@ paralela do ONNX Runtime pode introduzir entre execuções, exigido pelo critér
 aceite "mesmo texto gera o mesmo vetor em 3 execuções" (provado em
 `tests/unit/infrastructure/embeddings/test_fastembed_adapter.py`, que roda o cálculo em
 3 processos separados, não só 3 chamadas no mesmo processo).
+
+Ticket #44: `EMBEDDING_MODEL_NAME` agora é da família E5 (`intfloat/multilingual-
+e5-large`), que foi treinada com um prefixo diferente para pergunta e para
+documento — sem ele, o modelo ainda roda, mas com qualidade de retrieval muito pior
+(é assim que foi treinado). Por isso `embed()` (sempre uma PERGUNTA — é o que
+`KnowledgeRetriever.retrieve()` chama) usa o prefixo `"query: "`, e `embed_many()`
+(sempre DOCUMENTOS/trechos da KB — é o que a ingestão chama) usa `"passage: "`. As
+duas deixaram de ser a mesma chamada por baixo (antes, `embed()` só delegava para
+`embed_many([text])[0]`) — mesmo texto embedado por um ou outro método agora produz
+vetores DIFERENTES de propósito (é a assimetria pergunta/documento que faz o
+retrieval funcionar bem); só modelos da família E5 recebem esse prefixo —
+`_requires_e5_prefix` decide pelo nome do modelo, nunca por variável de ambiente.
 """
 
 from __future__ import annotations
@@ -32,13 +44,39 @@ logger = logging.getLogger(__name__)
 _BACKEND_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_CACHE_DIR: Final[Path] = _BACKEND_ROOT / ".cache" / "fastembed"
 
+_E5_QUERY_PREFIX: Final[str] = "query: "
+_E5_PASSAGE_PREFIX: Final[str] = "passage: "
+
+
+def _l2_normalize(vector: list[float]) -> list[float]:
+    """Normaliza para a esfera unitária explicitamente, sem confiar no ONNX runtime
+    normalizar por conta própria: `BAAI/bge-small-en-v1.5`/a conversão MiniLM
+    devolviam vetor já normalizado, mas a conversão ONNX da família E5 (`Qdrant/
+    multilingual-e5-large-onnx`, usada pelo fastembed para `intfloat/
+    multilingual-e5-large`) não devolve — achado ao recalibrar no ticket #44 (norma
+    ~29, não ~1). Fazer aqui, uma vez, independe de qual modelo está configurado."""
+    norm = sum(value * value for value in vector) ** 0.5
+    if norm == 0.0:
+        return vector
+    return [value / norm for value in vector]
+
+
+def _requires_e5_prefix(model_name: str) -> bool:
+    """Só a família E5 (`intfloat/*-e5-*`) foi treinada com o prefixo
+    `"query: "`/`"passage: "` — aplicá-lo a outro modelo (ex.: um `BAAI/bge-*` ou um
+    modelo de paráfrase) não quebraria nada tecnicamente, mas também não ajudaria, e
+    mudaria o texto literal que entra no modelo sem necessidade. Decidido pelo nome,
+    nunca por variável de ambiente (ver `constants.py`)."""
+    return "e5" in model_name.lower()
+
 
 class EmbeddingDimensionError(RuntimeError):
     """O modelo carregado devolveu uma dimensão diferente de `EMBEDDING_DIMENSION`.
 
-    Protege a constante que as migrations do R3 usam para a coluna `vector(384)`:
-    falha aqui, cedo e com mensagem clara, em vez de um erro confuso do pgvector mais
-    adiante (ex.: alguém troca `model_name` por um modelo de outra dimensão).
+    Protege a constante que a migration do R3/#44 usa para a coluna
+    `vector(EMBEDDING_DIMENSION)`: falha aqui, cedo e com mensagem clara, em vez de
+    um erro confuso do pgvector mais adiante (ex.: alguém troca `model_name` por um
+    modelo de outra dimensão sem atualizar a constante).
     """
 
 
@@ -72,6 +110,7 @@ class FastEmbedAdapter:
             os.environ.setdefault("HF_HUB_OFFLINE", "1")
         resolved_cache_dir = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
         resolved_cache_dir.mkdir(parents=True, exist_ok=True)
+        self._needs_e5_prefix = _requires_e5_prefix(model_name)
 
         start = time.perf_counter()
         try:
@@ -101,13 +140,23 @@ class FastEmbedAdapter:
         )
 
     def embed(self, text: str) -> Sequence[float]:
-        return self.embed_many([text])[0]
+        """Embeda uma PERGUNTA (`KnowledgeRetriever.retrieve()` é o único chamador
+        real) — prefixo `"query: "` para modelos E5 (ver `_requires_e5_prefix`)."""
+        return self._embed_batch([text], prefix=_E5_QUERY_PREFIX)[0]
 
     def embed_many(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        """Embeda DOCUMENTOS/trechos da KB (a ingestão é o único chamador real) —
+        prefixo `"passage: "` para modelos E5. Nunca a mesma chamada que `embed()`
+        por baixo (ver docstring do módulo): mesmo texto, prefixo diferente, vetor
+        diferente, de propósito."""
+        return self._embed_batch(texts, prefix=_E5_PASSAGE_PREFIX)
+
+    def _embed_batch(self, texts: Sequence[str], *, prefix: str) -> Sequence[Sequence[float]]:
         if not texts:
             return []
+        inputs = [f"{prefix}{text}" for text in texts] if self._needs_e5_prefix else list(texts)
         start = time.perf_counter()
-        vectors: list[list[float]] = [vector.tolist() for vector in self._model.embed(list(texts))]
+        vectors: list[list[float]] = [vector.tolist() for vector in self._model.embed(inputs)]
         elapsed = time.perf_counter() - start
         logger.info(
             "embeddings.batch_embedded",
@@ -119,4 +168,4 @@ class FastEmbedAdapter:
                     f"Modelo devolveu dimensão {len(vector)}, esperado "
                     f"EMBEDDING_DIMENSION={EMBEDDING_DIMENSION}"
                 )
-        return vectors
+        return [_l2_normalize(vector) for vector in vectors]

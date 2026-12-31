@@ -138,7 +138,10 @@ def test_empty_final_text_after_tool_call_retries_once() -> None:
 
 def test_empty_final_text_retry_is_capped() -> None:
     """Se todas as novas tentativas também vierem vazias, o turno termina mesmo
-    assim — nunca trava pedindo de novo indefinidamente."""
+    assim — nunca trava pedindo de novo indefinidamente. Caso 7 real (QA, #44): o
+    cliente nunca fica com um turno mudo depois de um handoff bem-sucedido — a
+    rede de segurança de `_ensure_handoff_followup_text` entra no lugar do texto
+    vazio que o modelo devolveu mesmo depois de esgotar as tentativas."""
     tool_call = ToolCall(id="call-1", name="handoff_to_human", arguments={"reason": "complaint"})
     llm = ScriptedLlmClient(
         [
@@ -160,9 +163,51 @@ def test_empty_final_text_retry_is_capped() -> None:
         ToolEvent,
         ToolEvent,
         HandoffEvent,
+        TokenEvent,
         DoneEvent,
     ]
     assert len(llm.calls) == 4
+    token = events[-2]
+    assert isinstance(token, TokenEvent)
+    assert "team member" in token.text
+    assert "reach out" in token.text
+
+
+def test_empty_final_text_fallback_uses_the_session_language() -> None:
+    """O fallback do caso 7 nunca sai fixo em inglês: usa o idioma já detectado da
+    sessão, igual à resposta normal do agente (ticket #44)."""
+    tool_call = ToolCall(id="call-1", name="handoff_to_human", arguments={"reason": "complaint"})
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="", tool_calls=(tool_call,)),
+            LlmResponse(text=""),
+            LlmResponse(text=""),
+            LlmResponse(text=""),
+        ]
+    )
+    tool_executor = RecordingToolExecutor(
+        responses={"handoff_to_human": ToolResult(ok=True, data={"handoff_id": "ho_1"})}
+    )
+    service = _service(llm=llm, tool_executor=tool_executor)
+
+    events = list(service.respond("s1", "Quiero hablar con alguien de su equipo, por favor"))
+
+    token = next(event for event in events if isinstance(event, TokenEvent))
+    assert token.text == (
+        "Un miembro de nuestro equipo se pondrá en contacto para ayudarte con esto en breve."
+    )
+
+
+def test_empty_final_text_fallback_does_not_fire_without_a_successful_handoff() -> None:
+    """Sem handoff bem-sucedido neste turno, um texto final vazio continua saindo
+    sem `TokenEvent` — a rede de segurança é só para o caso 7, não mascara outro
+    texto vazio qualquer."""
+    llm = ScriptedLlmClient([LlmResponse(text=""), LlmResponse(text=""), LlmResponse(text="")])
+    service = _service(llm=llm)
+
+    events = list(service.respond("s1", "hello"))
+
+    assert [type(event) for event in events] == [TypingEvent, DoneEvent]
 
 
 def test_refund_without_any_tool_call_triggers_the_safety_net_handoff() -> None:
@@ -843,3 +888,70 @@ def test_booking_policy_question_does_not_trigger_the_guard() -> None:
 
     token = next(event for event in events if isinstance(event, TokenEvent))
     assert token.text == "Sure, I can check available times — what day works for you?"
+
+
+def test_language_defaults_to_english_without_diagnostic_words() -> None:
+    """Ticket #44: nenhuma palavra diagnóstica de pt-BR/es na mensagem mantém o
+    idioma padrão (inglês) — garante que os 10 evals, todos em inglês, continuam
+    sem mudança de comportamento."""
+    llm = ScriptedLlmClient([LlmResponse(text="We're open 9am-7pm Monday to Saturday.")])
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Jordan Diaz"))
+
+    assert "Reply language: English" in llm.calls[0].system
+
+
+def test_language_switches_to_portuguese_when_customer_writes_in_portuguese() -> None:
+    llm = ScriptedLlmClient([LlmResponse(text="Estamos abertos de segunda a sábado.")])
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Olá, você poderia me dizer o horário de amanhã?"))
+
+    assert "Reply language: Brazilian Portuguese (pt-BR)" in llm.calls[0].system
+
+
+def test_language_switches_to_spanish_when_customer_writes_in_spanish() -> None:
+    llm = ScriptedLlmClient([LlmResponse(text="Estamos abiertos de lunes a sábado.")])
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Hola, ¿usted podría decirme el horario de mañana?"))
+
+    assert "Reply language: Spanish (es)" in llm.calls[0].system
+
+
+def test_language_is_sticky_across_an_ambiguous_followup() -> None:
+    """Uma resposta curta e ambígua do cliente ("3pm") não deve trocar o idioma já
+    detectado numa mensagem anterior da mesma sessão de volta para o padrão."""
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="Claro, ¿a qué hora le viene bien?"),
+            LlmResponse(text="Perfecto, reservado para las 3pm."),
+        ]
+    )
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "Hola, ¿usted tiene horario disponible mañana?"))
+    list(service.respond("s1", "3pm"))
+
+    assert "Reply language: Spanish (es)" in llm.calls[0].system
+    assert "Reply language: Spanish (es)" in llm.calls[1].system
+
+
+def test_system_prefix_stable_regardless_of_detected_language() -> None:
+    """O prefixo estável (`POLICY_PREFIX`) não pode variar com o idioma detectado —
+    critério de prompt caching (G2) e de estabilidade (G1), agora também sob #44."""
+    llm = ScriptedLlmClient(
+        [
+            LlmResponse(text="We're open 9am-7pm."),
+            LlmResponse(text="Estamos abertos das 9h às 19h."),
+        ]
+    )
+    service = _service(llm=llm)
+
+    list(service.respond("s1", "What are your hours?"))
+    list(service.respond("s2", "Você poderia me dizer o horário de funcionamento?"))
+
+    prefix_len = len(POLICY_PREFIX)
+    assert llm.calls[0].system[:prefix_len] == POLICY_PREFIX
+    assert llm.calls[1].system[:prefix_len] == POLICY_PREFIX
