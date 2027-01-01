@@ -42,6 +42,7 @@ from barber_demo.infrastructure.scheduling.in_memory_service_catalog import (
 from barber_demo.interfaces.http.chat import AgentServiceLike, build_chat_router
 from barber_demo.interfaces.http.default_clock import SettingsClock
 from barber_demo.interfaces.http.errors import register_error_handlers
+from barber_demo.interfaces.http.rate_limit import InMemoryRateLimiter
 from barber_demo.interfaces.http.routes import build_panel_router
 from barber_demo.interfaces.http.scripted_agent import ScriptedAgent
 from barber_demo.interfaces.http.static import mount_frontend
@@ -151,6 +152,11 @@ def create_app(
             agent_service=resolved_agent_service,
             event_bus=resolved_event_bus,
             shutdown_event=shutdown_event,
+            rate_limiter=InMemoryRateLimiter(
+                per_minute=resolved_settings.rate_limit_per_minute,
+                per_day=resolved_settings.rate_limit_per_day,
+            ),
+            trusted_proxy_hops=resolved_settings.trusted_proxy_hops,
         )
     )
 

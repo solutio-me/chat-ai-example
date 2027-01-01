@@ -10,6 +10,10 @@ def test_defaults_when_env_is_empty() -> None:
     assert settings.agent_mode == "scripted"
     assert settings.use_mcp is False
     assert settings.cors_allow_origins == ()
+    assert settings.rate_limit_per_minute == 8
+    assert settings.rate_limit_per_day == 200
+    assert settings.trusted_proxy_hops == 0
+    assert settings.panel_api_token is None
 
 
 def test_reads_every_declared_env_var() -> None:
@@ -105,3 +109,50 @@ def test_reports_every_invalid_variable_at_once() -> None:
     message = str(excinfo.value)
     assert "AGENT_MODE" in message
     assert "USE_MCP" in message
+
+
+def test_reads_rate_limit_and_panel_token_vars() -> None:
+    settings = Settings.from_env(
+        {
+            "RATE_LIMIT_PER_MINUTE": "5",
+            "RATE_LIMIT_PER_DAY": "50",
+            "TRUSTED_PROXY_HOPS": "1",
+            "PANEL_API_TOKEN": "s3cr3t",
+        }
+    )
+    assert settings.rate_limit_per_minute == 5
+    assert settings.rate_limit_per_day == 50
+    assert settings.trusted_proxy_hops == 1
+    assert settings.panel_api_token == "s3cr3t"
+
+
+def test_blank_panel_api_token_is_normalized_to_none() -> None:
+    assert Settings.from_env({"PANEL_API_TOKEN": "   "}).panel_api_token is None
+    assert Settings.from_env({"PANEL_API_TOKEN": ""}).panel_api_token is None
+
+
+def test_panel_api_token_is_stripped() -> None:
+    assert Settings.from_env({"PANEL_API_TOKEN": "  s3cr3t  "}).panel_api_token == "s3cr3t"
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("RATE_LIMIT_PER_MINUTE", "0"),
+        ("RATE_LIMIT_PER_MINUTE", "-1"),
+        ("RATE_LIMIT_PER_MINUTE", "nope"),
+        ("RATE_LIMIT_PER_DAY", "0"),
+        ("RATE_LIMIT_PER_DAY", "nope"),
+        ("TRUSTED_PROXY_HOPS", "-1"),
+        ("TRUSTED_PROXY_HOPS", "nope"),
+    ],
+)
+def test_rejects_invalid_rate_limit_and_proxy_values(variable: str, value: str) -> None:
+    with pytest.raises(SettingsError, match=variable):
+        Settings.from_env({variable: value})
+
+
+def test_panel_api_token_never_leaks_in_repr_or_redacted() -> None:
+    settings = Settings.from_env({"PANEL_API_TOKEN": "s3cr3t-token"})
+    assert "s3cr3t-token" not in repr(settings)
+    assert settings.redacted()["panel_api_token"] == "<redacted>"

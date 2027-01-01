@@ -86,6 +86,37 @@ def _parse_cors_allow_origins(value: str) -> tuple[str, ...]:
     return tuple(origin.strip() for origin in value.split(",") if origin.strip())
 
 
+def _parse_positive_int(variable: str, value: str, errors: list[str]) -> int:
+    try:
+        parsed = int(value.strip())
+    except ValueError:
+        errors.append(f"{variable}={value!r} (esperado um inteiro positivo)")
+        return 1
+    if parsed <= 0:
+        errors.append(f"{variable}={value!r} (esperado um inteiro positivo)")
+        return 1
+    return parsed
+
+
+def _parse_non_negative_int(variable: str, value: str, errors: list[str]) -> int:
+    try:
+        parsed = int(value.strip())
+    except ValueError:
+        errors.append(f"{variable}={value!r} (esperado um inteiro maior ou igual a 0)")
+        return 0
+    if parsed < 0:
+        errors.append(f"{variable}={value!r} (esperado um inteiro maior ou igual a 0)")
+        return 0
+    return parsed
+
+
+def _parse_panel_api_token(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Configuração do processo, lida uma vez em `Settings.from_env()`.
@@ -96,6 +127,20 @@ class Settings:
     - `agent_mode`: "scripted" (fluxo roteirizado) ou "real" (agente de verdade).
     - `use_mcp`: liga o wrapper MCP fino (opcional) sobre as ferramentas.
     - `cors_allow_origins`: origens liberadas para CORS, só em desenvolvimento (H1).
+    - `rate_limit_per_minute` / `rate_limit_per_day`: teto de mensagens por IP em
+      `POST /chat` (SEC1, #55) — defesa contra abuso antes de expor o domínio
+      público, já que `/chat` em `AGENT_MODE=real` gasta a chave Anthropic a cada
+      turno. Limitador em processo único (nenhuma dependência nova): suficiente
+      para o deploy de 1 réplica do demo (decisão do PM no #55).
+    - `trusted_proxy_hops`: quantos saltos de proxy reverso confiável (Traefik) há
+      entre o cliente e este processo. `0` (padrão) ignora `X-Forwarded-For` e usa
+      o IP direto da conexão TCP — sem isso, qualquer cliente externo poderia
+      forjar o cabeçalho e burlar o limite por IP.
+    - `panel_api_token`: token exigido (via `Authorization: Bearer <token>`) nas
+      rotas do painel (`/appointments`, `/handoffs`, `/events`) — `/health` e
+      `/chat` continuam públicos (decisão do PM no #55). Ausente/vazio → painel
+      sem guarda (só para desenvolvimento/testes locais; um deploy público deve
+      sempre configurar esta variável).
     """
 
     business_tz: str = "UTC"
@@ -106,6 +151,10 @@ class Settings:
     agent_mode: str = "scripted"
     use_mcp: bool = False
     cors_allow_origins: tuple[str, ...] = ()
+    rate_limit_per_minute: int = 8
+    rate_limit_per_day: int = 200
+    trusted_proxy_hops: int = 0
+    panel_api_token: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -122,6 +171,16 @@ class Settings:
         agent_mode = _parse_agent_mode(source.get("AGENT_MODE", "scripted"), errors)
         use_mcp = _parse_bool("USE_MCP", source.get("USE_MCP", "false"), errors)
         cors_allow_origins = _parse_cors_allow_origins(source.get("CORS_ALLOW_ORIGINS", ""))
+        rate_limit_per_minute = _parse_positive_int(
+            "RATE_LIMIT_PER_MINUTE", source.get("RATE_LIMIT_PER_MINUTE", "8"), errors
+        )
+        rate_limit_per_day = _parse_positive_int(
+            "RATE_LIMIT_PER_DAY", source.get("RATE_LIMIT_PER_DAY", "200"), errors
+        )
+        trusted_proxy_hops = _parse_non_negative_int(
+            "TRUSTED_PROXY_HOPS", source.get("TRUSTED_PROXY_HOPS", "0"), errors
+        )
+        panel_api_token = _parse_panel_api_token(source.get("PANEL_API_TOKEN"))
 
         if errors:
             raise SettingsError("Configuração inválida: " + "; ".join(errors))
@@ -135,6 +194,10 @@ class Settings:
             agent_mode=agent_mode,
             use_mcp=use_mcp,
             cors_allow_origins=cors_allow_origins,
+            rate_limit_per_minute=rate_limit_per_minute,
+            rate_limit_per_day=rate_limit_per_day,
+            trusted_proxy_hops=trusted_proxy_hops,
+            panel_api_token=panel_api_token,
         )
 
     def redacted(self) -> dict[str, str]:
@@ -148,6 +211,10 @@ class Settings:
             "agent_mode": self.agent_mode,
             "use_mcp": str(self.use_mcp),
             "cors_allow_origins": ",".join(self.cors_allow_origins) or _UNSET,
+            "rate_limit_per_minute": str(self.rate_limit_per_minute),
+            "rate_limit_per_day": str(self.rate_limit_per_day),
+            "trusted_proxy_hops": str(self.trusted_proxy_hops),
+            "panel_api_token": _redact(self.panel_api_token),
         }
 
     def __repr__(self) -> str:  # nunca deixar repr() vazar segredo em log acidental

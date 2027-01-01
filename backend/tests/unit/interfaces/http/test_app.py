@@ -459,3 +459,90 @@ def test_events_stream_ends_when_server_shutdown_is_signaled(tmp_path: Path) -> 
         while bus.subscriber_count() != 0 and time.monotonic() < deadline:
             time.sleep(0.01)
         assert bus.subscriber_count() == 0
+
+
+def _settings_with_panel_token(token: str) -> Settings:
+    return Settings.from_env(
+        {
+            "NOW": "2026-06-18T13:00:00-07:00",
+            "BUSINESS_TZ": "America/Phoenix",
+            "AGENT_MODE": "scripted",
+            "PANEL_API_TOKEN": token,
+        }
+    )
+
+
+def test_panel_routes_are_open_without_a_configured_token(tmp_path: Path) -> None:
+    """Sem `PANEL_API_TOKEN`, a guarda não bloqueia nada — comportamento de
+    desenvolvimento/teste local (SEC1, #55)."""
+    app = create_app(settings=_golden_settings(), frontend_build_dir=tmp_path / "no-build-here")
+    client = TestClient(app)
+
+    assert client.get("/appointments").status_code == 200
+    assert client.get("/handoffs").status_code == 200
+
+
+def test_panel_routes_reject_missing_token_once_configured(tmp_path: Path) -> None:
+    app = create_app(
+        settings=_settings_with_panel_token("s3cr3t"),
+        frontend_build_dir=tmp_path / "no-build-here",
+    )
+    client = TestClient(app)
+
+    for path in ("/appointments", "/handoffs", "/events"):
+        response = client.get(path)
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_panel_routes_reject_a_wrong_token(tmp_path: Path) -> None:
+    app = create_app(
+        settings=_settings_with_panel_token("s3cr3t"),
+        frontend_build_dir=tmp_path / "no-build-here",
+    )
+    client = TestClient(app)
+
+    response = client.get(
+        "/appointments", headers={"Authorization": "Bearer wrong-token"}
+    )
+
+    assert response.status_code == 401
+
+
+
+# O caso de `Authorization` não ASCII (`hmac.compare_digest` levanta `TypeError`
+# em `str` fora de ASCII — achado da revisão do #55) não dá para testar por aqui:
+# o httpx do `TestClient` recusa mandar um header `str` fora de ASCII antes mesmo
+# de abrir a conexão (`UnicodeEncodeError` no próprio cliente de teste), embora um
+# cliente HTTP real possa mandar esses bytes (o Starlette então decodifica como
+# latin-1). Coberto direto em `test_panel_auth.py`, chamando a dependência sem
+# passar pelo HTTP.
+
+
+def test_panel_routes_accept_the_correct_bearer_token(tmp_path: Path) -> None:
+    app = create_app(
+        settings=_settings_with_panel_token("s3cr3t"),
+        appointment_repo=_seeded_appointment_repo(),
+        handoff_repo=_seeded_handoff_repo(),
+        frontend_build_dir=tmp_path / "no-build-here",
+    )
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer s3cr3t"}
+
+    assert client.get("/appointments", headers=headers).status_code == 200
+    assert client.get("/handoffs", headers=headers).status_code == 200
+
+
+def test_health_and_chat_never_require_the_panel_token(tmp_path: Path) -> None:
+    """`/health` e `/chat` precisam ficar públicos mesmo com `PANEL_API_TOKEN`
+    configurado (decisão do PM no #55: orquestradores checam saúde sem credencial,
+    e o chat é o canal público da demo)."""
+    app = create_app(
+        settings=_settings_with_panel_token("s3cr3t"),
+        frontend_build_dir=tmp_path / "no-build-here",
+    )
+    client = TestClient(app)
+
+    assert client.get("/health").status_code == 200
+    response = client.post("/chat", json={"session_id": "demo-session", "message": "Hi"})
+    assert response.status_code == 200

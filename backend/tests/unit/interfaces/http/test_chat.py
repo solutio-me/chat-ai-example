@@ -157,6 +157,57 @@ def test_chat_message_too_long_returns_413_matching_golden_fixture(tmp_path: Pat
     assert response.json() == _load_json("errors/message_too_long.json")
 
 
+def test_chat_returns_429_with_retry_after_once_the_per_minute_limit_is_exceeded(
+    tmp_path: Path,
+) -> None:
+    settings = Settings.from_env(
+        {
+            "NOW": "2026-06-18T13:00:00-07:00",
+            "BUSINESS_TZ": "America/Phoenix",
+            "AGENT_MODE": "scripted",
+            "RATE_LIMIT_PER_MINUTE": "2",
+        }
+    )
+    client = TestClient(
+        create_app(settings=settings, frontend_build_dir=tmp_path / "no-build-here"),
+        raise_server_exceptions=False,
+    )
+    body = {"session_id": "demo-session", "message": "Hi"}
+
+    assert client.post("/chat", json=body).status_code == 200
+    assert client.post("/chat", json=body).status_code == 200
+
+    response = client.post("/chat", json=body)
+
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "too_many_requests"
+    assert int(response.headers["retry-after"]) >= 1
+
+
+def test_chat_rate_limit_is_per_ip_not_per_session(tmp_path: Path) -> None:
+    # Duas sessões diferentes vindas do MESMO cliente de teste (mesmo IP) consomem
+    # o mesmo balde — o limite é por IP, não por `session_id`.
+    settings = Settings.from_env(
+        {
+            "NOW": "2026-06-18T13:00:00-07:00",
+            "BUSINESS_TZ": "America/Phoenix",
+            "AGENT_MODE": "scripted",
+            "RATE_LIMIT_PER_MINUTE": "1",
+        }
+    )
+    client = TestClient(
+        create_app(settings=settings, frontend_build_dir=tmp_path / "no-build-here"),
+        raise_server_exceptions=False,
+    )
+
+    assert client.post(
+        "/chat", json={"session_id": "session-a", "message": "Hi"}
+    ).status_code == 200
+    response = client.post("/chat", json={"session_id": "session-b", "message": "Hi"})
+
+    assert response.status_code == 429
+
+
 def test_chat_invalid_session_id_returns_422_envelope(tmp_path: Path) -> None:
     client = TestClient(_app(tmp_path), raise_server_exceptions=False)
 
