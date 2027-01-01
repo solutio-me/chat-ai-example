@@ -1,0 +1,133 @@
+# CI1 (#50): J1 backend, J2 integração (pgvector), J3 frontend.
+# Sem segredos, sem `pull_request_target`, sem `make` (chama uv/flutter direto).
+# O modelo de embeddings NÃO é baixado: os testes lentos (`--runslow`) ficam de fora.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Menor privilégio: só leitura do repositório, em todos os jobs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # J1 — backend: lint, camadas, tipos, testes sem Postgres e evals com agente FALSO.
+  backend:
+    name: J1 backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Instalar dependências (lockfile exato)
+        run: uv sync --all-groups --locked
+      - name: ruff
+        run: uv run ruff check .
+      - name: import-linter (camadas)
+        run: uv run lint-imports pyproject.toml
+      - name: mypy --strict
+        run: uv run mypy src evals tests
+      - name: pytest (sem Postgres, sem testes lentos)
+        run: uv run pytest --ignore=tests/integration
+      - name: Evals com agente falso (passou / não passou, sem API)
+        run: uv run python -m evals pass
+
+  # J2 — integração: tests/integration contra pgvector real (service container).
+  integration:
+    name: J2 integração (pgvector)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      UV_PYTHON: "3.12"
+      # Service container efêmero, sem senha (auth trust): nada que pareça segredo.
+      # Banco SEMPRE terminado em `_test`, nunca `barber_house`.
+      TEST_DATABASE_URL: postgresql://ci@127.0.0.1:5432/barber_house_test
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: barber_house_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d barber_house_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Instalar dependências (lockfile exato)
+        run: uv sync --all-groups --locked
+      # btree_gist é intencional: espelha infra/db/init/01-extensions.sql (D1), o banco
+      # local. A migration 001 não depende dela; a paridade com o ambiente local é o motivo.
+      - name: Criar extensões (vector, btree_gist)
+        run: >-
+          psql -h 127.0.0.1 -U ci -d barber_house_test -v ON_ERROR_STOP=1
+          -c 'CREATE EXTENSION IF NOT EXISTS vector'
+          -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
+      - name: pytest tests/integration (só o teste do modelo de embeddings pode pular)
+        run: |
+          uv run pytest tests/integration -rs | tee pytest-integration.log
+          # O modelo de embeddings não é baixado no CI: o único skip aceito é o do
+          # cache vazio. Qualquer outro (ex.: banco inacessível) reprova o job.
+          if grep '^SKIPPED' pytest-integration.log | grep -qv 'Cache de embeddings vazio'; then
+            echo "::error::testes de integração pulados por outro motivo (banco inacessível?)"
+            exit 1
+          fi
+
+  # J3 — frontend: formatação, análise estática e testes, Flutter exato.
+  frontend:
+    name: J3 frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: "3.47.9"
+          cache: true
+      - name: flutter pub get (lockfile)
+        run: flutter pub get --enforce-lockfile
+      - name: dart format
+        run: dart format --output=none --set-exit-if-changed lib test tool
+      - name: flutter analyze
+        run: flutter analyze --fatal-infos
+      - name: flutter test
+        run: flutter test
