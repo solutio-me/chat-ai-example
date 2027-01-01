@@ -171,8 +171,10 @@ def _build_messages(messages: Sequence[LlmMessage], *, system: str) -> list[Base
     `role="tool"` vira `ToolMessage`: o `langchain_anthropic` funde automaticamente
     `ToolMessage`s consecutivas numa única mensagem `user` com vários blocos
     `tool_result` (ver `_merge_messages` na fonte instalada) — preservando o mesmo
-    requisito de chamadas paralelas numa única mensagem que o `AnthropicLlmClient`
-    implementa à mão (ver shared/tool-use-concepts.md do skill claude-api).
+    requisito que o `AnthropicLlmClient` implementa à mão: chamadas de ferramenta
+    paralelas (vários `tool_call_id` seguidos) precisam ir numa ÚNICA mensagem
+    `user`, nunca espalhadas em mensagens separadas — devolvê-las espalhadas ensina
+    o modelo a parar de fazer chamadas paralelas.
     """
     lc_messages: list[BaseMessage] = []
     if system:
