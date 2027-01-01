@@ -75,6 +75,11 @@ def test_real_mode_http_wiring_shares_postgres_between_chat_and_panel(
     settings = Settings.from_env(
         {
             "AGENT_MODE": "real",
+            # Fixa o backend "anthropic" (o monkeypatch acima só substitui
+            # `AnthropicLlmClient`; o ticket L4/#63 tornou `langchain` o padrão, mas
+            # este teste não exercita o `LlmClient`, então qualquer um dos dois
+            # serviria — fixar deixa explícito qual construtor o monkeypatch troca).
+            "LLM_BACKEND": "anthropic",
             "DATABASE_URL": _database_url(),
             "ANTHROPIC_API_KEY": "sk-test-not-real",
             "ANTHROPIC_MODEL": "claude-test-model",

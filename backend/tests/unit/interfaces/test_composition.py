@@ -11,7 +11,9 @@ import pytest
 from psycopg_pool import PoolTimeout
 
 from barber_demo.application.events import AgentEvent, TokenEvent
+from barber_demo.infrastructure.anthropic.client import AnthropicLlmClient
 from barber_demo.infrastructure.config import Settings
+from barber_demo.infrastructure.langchain.client import LangChainLlmClient
 from barber_demo.interfaces import composition as composition_module
 from barber_demo.interfaces.cli.identity import SessionIdentityStore
 from barber_demo.interfaces.composition import (
@@ -97,6 +99,60 @@ def test_composition_error_message_never_names_a_config_file_path(
     message = str(exc_info.value)
     assert ".env" not in message
     assert "backend/" not in message
+
+
+def test_build_llm_client_selects_anthropic_by_default() -> None:
+    """Ticket L4 (#63): `LLM_BACKEND` não setado -> `AnthropicLlmClient`. CLAUDE.md
+    mantém o SDK direto como padrão até o usuário confirmar a troca para LangChain —
+    ver revisão do #63. `LLM_BACKEND=langchain` já funciona (próximo teste), só não
+    é o padrão ainda."""
+    settings = _settings()
+
+    llm = composition_module._build_llm_client(settings)
+
+    assert isinstance(llm, AnthropicLlmClient)
+
+
+def test_build_llm_client_selects_langchain_when_requested() -> None:
+    """`LLM_BACKEND=langchain` troca para o adaptador novo (ticket L2/#61) sem tocar
+    `AgentService` nem o resto da composição (espelha o padrão `USE_MCP`)."""
+    settings = _settings(LLM_BACKEND="langchain")
+
+    llm = composition_module._build_llm_client(settings)
+
+    assert isinstance(llm, LangChainLlmClient)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"LANGCHAIN_TRACING_V2": "true"},
+        {"LANGSMITH_TRACING_V2": "true"},
+        {"LANGCHAIN_TRACING": "true"},
+        {"LANGSMITH_TRACING": "true"},
+        {"LANGCHAIN_HANDLER": "true"},
+        {"LANGSMITH_API_KEY": "ls-should-not-appear"},
+        {"LANGCHAIN_API_KEY": "lc-should-not-appear"},
+    ],
+)
+def test_remote_tracing_env_blocks_the_real_composition(
+    overrides: dict[str, str],
+) -> None:
+    """Critério de aceite do L4: nenhuma env de tracing remoto ativa. `build_composition`
+    recusa cedo (antes de abrir conexão com o banco) se qualquer uma estiver presente."""
+    settings = _settings(**overrides)
+
+    with pytest.raises(CompositionError, match="Tracing remoto"):
+        build_composition(settings)
+
+
+def test_remote_tracing_composition_error_never_leaks_the_key_value() -> None:
+    settings = _settings(LANGSMITH_API_KEY="ls-should-not-appear")
+
+    with pytest.raises(CompositionError) as exc_info:
+        build_composition(settings)
+
+    assert "ls-should-not-appear" not in str(exc_info.value)
 
 
 class _FailingProbePool:

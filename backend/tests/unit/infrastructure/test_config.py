@@ -8,6 +8,10 @@ def test_defaults_when_env_is_empty() -> None:
     assert settings.business_tz == "UTC"
     assert settings.now_override is None
     assert settings.agent_mode == "scripted"
+    assert settings.llm_backend == "anthropic"
+    assert settings.remote_tracing_active_vars == ()
+    assert settings.langsmith_api_key_present is False
+    assert settings.langchain_api_key_present is False
     assert settings.use_mcp is False
     assert settings.cors_allow_origins == ()
     assert settings.rate_limit_per_minute == 8
@@ -25,6 +29,7 @@ def test_reads_every_declared_env_var() -> None:
             "ANTHROPIC_API_KEY": "sk-test-secret",
             "ANTHROPIC_MODEL": "some-model",
             "AGENT_MODE": "real",
+            "LLM_BACKEND": "anthropic",
             "USE_MCP": "true",
         }
     )
@@ -34,7 +39,74 @@ def test_reads_every_declared_env_var() -> None:
     assert settings.anthropic_api_key == "sk-test-secret"
     assert settings.anthropic_model == "some-model"
     assert settings.agent_mode == "real"
+    assert settings.llm_backend == "anthropic"
     assert settings.use_mcp is True
+
+
+def test_llm_backend_defaults_to_anthropic_until_the_user_confirms_the_switch() -> None:
+    """Revisão do #63: CLAUDE.md mantém o SDK direto como padrão até o usuário
+    confirmar a troca para LangChain — `langchain` já funciona (ticket L4), só não
+    é o padrão ainda."""
+    assert Settings.from_env({}).llm_backend == "anthropic"
+    assert Settings.from_env({"LLM_BACKEND": "anthropic"}).llm_backend == "anthropic"
+    assert Settings.from_env({"LLM_BACKEND": "langchain"}).llm_backend == "langchain"
+    assert Settings.from_env({"LLM_BACKEND": "LangChain"}).llm_backend == "langchain"
+
+
+@pytest.mark.parametrize(
+    "variable",
+    [
+        "LANGCHAIN_TRACING_V2",
+        "LANGSMITH_TRACING_V2",
+        "LANGCHAIN_TRACING",
+        "LANGSMITH_TRACING",
+        "LANGCHAIN_HANDLER",
+    ],
+)
+def test_each_remote_tracing_var_is_detected_when_active(variable: str) -> None:
+    """As 5 variáveis confirmadas na fonte instalada (revisão do #63): v2
+    (`LANGCHAIN_TRACING_V2`/`LANGSMITH_TRACING_V2`, `langsmith.utils.tracing_is_enabled`)
+    e o tracer v1 legado (`LANGCHAIN_TRACING`/`LANGSMITH_TRACING`/`LANGCHAIN_HANDLER`,
+    `langchain_core.callbacks.manager`)."""
+    settings = Settings.from_env({variable: "true"})
+    assert settings.remote_tracing_active_vars == (variable,)
+
+
+@pytest.mark.parametrize("falsy_value", ["", "0", "false", "False", "no", "off", "none", "None"])
+def test_remote_tracing_vars_with_a_falsy_value_are_not_flagged(falsy_value: str) -> None:
+    settings = Settings.from_env({"LANGCHAIN_TRACING_V2": falsy_value})
+    assert settings.remote_tracing_active_vars == ()
+
+
+def test_remote_tracing_vars_with_an_unrecognized_value_are_flagged_anyway() -> None:
+    """Guarda de demo deliberadamente mais ampla que os dois parsers reais da lib
+    (v2 só aceita o literal "true"; v1 aceita qualquer valor fora de um conjunto
+    fixo) — qualquer valor que não seja claramente "desligado" conta como ativo."""
+    settings = Settings.from_env({"LANGCHAIN_TRACING_V2": "1"})
+    assert settings.remote_tracing_active_vars == ("LANGCHAIN_TRACING_V2",)
+
+
+def test_multiple_remote_tracing_vars_are_all_reported_in_declared_order() -> None:
+    settings = Settings.from_env(
+        {"LANGSMITH_TRACING": "true", "LANGCHAIN_TRACING_V2": "true"}
+    )
+    assert settings.remote_tracing_active_vars == ("LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING")
+
+
+def test_remote_tracing_env_vars_are_detected_but_never_stored() -> None:
+    settings = Settings.from_env(
+        {
+            "LANGCHAIN_TRACING_V2": "true",
+            "LANGSMITH_API_KEY": "ls-should-not-appear",
+            "LANGCHAIN_API_KEY": "lc-should-not-appear",
+        }
+    )
+    assert settings.remote_tracing_active_vars == ("LANGCHAIN_TRACING_V2",)
+    assert settings.langsmith_api_key_present is True
+    assert settings.langchain_api_key_present is True
+    rendered = repr(settings)
+    assert "ls-should-not-appear" not in rendered
+    assert "lc-should-not-appear" not in rendered
 
 
 def test_cors_allow_origins_splits_strips_and_drops_empty_entries() -> None:
@@ -82,6 +154,7 @@ def test_agent_mode_is_normalized_case_insensitively() -> None:
         ("NOW", "not-a-date"),
         ("NOW", "2026-12-27T15:00:00"),  # naive, sem fuso
         ("USE_MCP", "maybe"),
+        ("LLM_BACKEND", "langgraph"),
     ],
 )
 def test_rejects_invalid_values(variable: str, value: str) -> None:
