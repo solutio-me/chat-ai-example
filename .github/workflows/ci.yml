@@ -62,20 +62,20 @@ jobs:
         working-directory: backend
     env:
       UV_PYTHON: "3.12"
-      # Credencial descartável do service container efêmero; não é segredo.
+      # Service container efêmero, sem senha (auth trust): nada que pareça segredo.
       # Banco SEMPRE terminado em `_test`, nunca `barber_house`.
-      TEST_DATABASE_URL: postgresql://demo:demo@127.0.0.1:5432/barber_house_test
+      TEST_DATABASE_URL: postgresql://ci@127.0.0.1:5432/barber_house_test
     services:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: demo
-          POSTGRES_PASSWORD: demo
+          POSTGRES_USER: ci
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: barber_house_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U demo -d barber_house_test"
+          --health-cmd "pg_isready -U ci -d barber_house_test"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
@@ -89,11 +89,11 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - name: Instalar dependências (lockfile exato)
         run: uv sync --all-groups --locked
+      # btree_gist é intencional: espelha infra/db/init/01-extensions.sql (D1), o banco
+      # local. A migration 001 não depende dela; a paridade com o ambiente local é o motivo.
       - name: Criar extensões (vector, btree_gist)
-        env:
-          PGPASSWORD: demo
         run: >-
-          psql -h 127.0.0.1 -U demo -d barber_house_test -v ON_ERROR_STOP=1
+          psql -h 127.0.0.1 -U ci -d barber_house_test -v ON_ERROR_STOP=1
           -c 'CREATE EXTENSION IF NOT EXISTS vector'
           -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
       - name: pytest tests/integration (só o teste do modelo de embeddings pode pular)
