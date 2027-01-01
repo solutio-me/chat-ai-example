@@ -24,6 +24,19 @@ fastapi = [
 anthropic = [
   "anthropic>=0.40",
 ]
+langchain = [
+  # Loop de tool-use próprio (D3) troca para LangChain atrás do port (L2, ticket
+  # #61); puxa `anthropic` por baixo como dependência transitiva, mas o grupo
+  # `anthropic` acima continua existindo (SDK não é removido, cf. notas do PM).
+  #
+  # Pinado na série 1.x (não 0.3.x): langchain-anthropic 0.3.x exige
+  # `anthropic<1.0.0`, o que força um downgrade de duas major versions do SDK já
+  # travado no grupo `anthropic` (2.25.0 -> 0.125.0) e quebraria o
+  # AnthropicLlmClient existente sem tocar em nenhum código. A série 1.x exige só
+  # `anthropic>=0.120.0` (sem teto), então resolve junto com o SDK atual.
+  "langchain-core>=1.9,<2",
+  "langchain-anthropic>=1.9,<2",
+]
 psycopg = [
   "psycopg[binary]>=3.2",
   "psycopg-pool>=3.2",
@@ -60,6 +73,7 @@ arch = [
 dev = [
   { include-group = "fastapi" },
   { include-group = "anthropic" },
+  { include-group = "langchain" },
   { include-group = "psycopg" },
   { include-group = "pgvector" },
   { include-group = "embeddings" },
@@ -148,6 +162,9 @@ forbidden_modules = [
   "anthropic",
   "fastapi",
   "fastembed",
+  "langchain",
+  "langchain_core",
+  "langchain_anthropic",
   "mcp",
   "psycopg",
   "psycopg_pool",
