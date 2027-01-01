@@ -47,7 +47,7 @@ Demo de 1 a 2 minutos de um agente de atendimento por chat, para um vídeo de pr
 - RAG em pgvector (PostgreSQL em Docker local); agenda no mesmo Postgres ou SQLite.
 - Canal é um **simulador de chat** (Flutter Web, servido pela API na mesma origem), não WhatsApp. Painel da equipe mostra o resumo da transferência.
 - Evals em pytest (`make evals`, `backend/evals/`): conversas roteirizadas, relógio fixo, temperatura baixa, saída só "passou / não passou" **sem contar casos**. Os 10 casos estão na seção 5 da spec.
-- Só local: sem nuvem, sem AgentCore, sem LangSmith, Langfuse, CrewAI nem fine-tuning.
+- Local é o padrão de desenvolvimento e gravação. Opcionalmente, o exemplo pode ser implantado num Coolify auto-hospedado (sem SaaS de IA), como ambiente de demonstração — não é requisito da demo nem do vídeo. Sem AgentCore, LangSmith, Langfuse, CrewAI nem fine-tuning.
 
 ## Regras que não podem ser quebradas
 
