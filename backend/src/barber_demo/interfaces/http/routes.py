@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from barber_demo.application.events import AppointmentEvent, HandoffEvent
@@ -28,6 +28,7 @@ from barber_demo.interfaces.http.dto import (
     appointment_to_card,
     handoff_to_card,
 )
+from barber_demo.interfaces.http.panel_auth import build_panel_auth_dependency
 from barber_demo.interfaces.http.sse import wait_for_item_or_shutdown
 
 logger = logging.getLogger("barber_demo.http")
@@ -47,10 +48,19 @@ def build_panel_router(
     shutdown_event: asyncio.Event,
 ) -> APIRouter:
     """Monta o router do painel, fechado sobre as dependências já resolvidas por
-    `create_app` (sem framework de DI: o tamanho da demo não justifica)."""
-    router = APIRouter()
+    `create_app` (sem framework de DI: o tamanho da demo não justifica).
 
-    @router.get("/appointments", response_model=AppointmentsResponse)
+    `require_panel_token` (SEC1, #55): guarda por token exigida em `/appointments`,
+    `/handoffs` e `/events` — NUNCA em `/health` (orquestradores/Coolify precisam
+    checar saúde sem credencial)."""
+    router = APIRouter()
+    require_panel_token = build_panel_auth_dependency(settings.panel_api_token)
+
+    @router.get(
+        "/appointments",
+        response_model=AppointmentsResponse,
+        dependencies=[Depends(require_panel_token)],
+    )
     async def get_appointments() -> AppointmentsResponse:
         # Ordena aqui, não confia no adaptador: o port não garante ordem em list_all()
         # (nem o InMemoryAppointmentRepository de B1 nem o PostgresAppointmentRepository
@@ -60,7 +70,11 @@ def build_panel_router(
             appointments=[appointment_to_card(a, service_catalog) for a in appointments]
         )
 
-    @router.get("/handoffs", response_model=HandoffsResponse)
+    @router.get(
+        "/handoffs",
+        response_model=HandoffsResponse,
+        dependencies=[Depends(require_panel_token)],
+    )
     async def get_handoffs() -> HandoffsResponse:
         # Mesmo raciocínio: o contrato exige created_at decrescente (§7), não garantido
         # pelo port nem pelo InMemoryHandoffRepository de B2.
@@ -87,7 +101,7 @@ def build_panel_router(
             time=clock.now(),
         )
 
-    @router.get("/events")
+    @router.get("/events", dependencies=[Depends(require_panel_token)])
     async def get_events(request: Request) -> StreamingResponse:
         return StreamingResponse(
             _event_stream(request, event_bus, shutdown_event),

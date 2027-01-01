@@ -5,6 +5,7 @@ do contrato (`docs/api-contract.md` §5) — nunca stack trace nem segredo na re
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -17,13 +18,25 @@ logger = logging.getLogger("barber_demo.http")
 
 
 class ApiError(Exception):
-    """Erro de aplicação com `code`/`message`/status HTTP já decididos pela rota."""
+    """Erro de aplicação com `code`/`message`/status HTTP já decididos pela rota.
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    `headers`: opcional (ex.: `Retry-After` do rate limit, SEC1 #55) — repassado à
+    resposta tal qual, nunca usado para nada além disso.
+    """
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.headers = dict(headers) if headers is not None else None
 
 
 def _envelope(code: str, message: str) -> dict[str, object]:
@@ -35,7 +48,11 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ApiError)
     async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=_envelope(exc.code, exc.message))
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_envelope(exc.code, exc.message),
+            headers=exc.headers,
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def _handle_http_exception(_: Request, exc: StarletteHTTPException) -> JSONResponse:

@@ -47,7 +47,9 @@ from barber_demo.application.events import (
     TypingEvent,
 )
 from barber_demo.application.ports import EventPublisher
+from barber_demo.interfaces.http.client_ip import resolve_client_ip
 from barber_demo.interfaces.http.errors import ApiError
+from barber_demo.interfaces.http.rate_limit import RateLimiter
 from barber_demo.interfaces.http.sse import wait_for_item_or_shutdown
 
 logger = logging.getLogger("barber_demo.http")
@@ -93,14 +95,22 @@ def build_chat_router(
     agent_service: AgentServiceLike,
     event_bus: EventPublisher,
     shutdown_event: asyncio.Event,
+    rate_limiter: RateLimiter,
+    trusted_proxy_hops: int = 0,
 ) -> APIRouter:
     """Monta o router de `/chat`, fechado sobre as dependências já resolvidas por
-    `create_app` (mesmo padrão de `routes.build_panel_router`, H1: sem framework de DI)."""
+    `create_app` (mesmo padrão de `routes.build_panel_router`, H1: sem framework de DI).
+
+    `rate_limiter`/`trusted_proxy_hops` (SEC1, #55): `/chat` é público e gasta a
+    chave Anthropic em `AGENT_MODE=real`, então todo turno é contado por IP ANTES de
+    abrir o stream — estourar o limite vira `429` comum (§1.2 do contrato: erro de
+    validação/limite acontece antes do stream, nunca um evento `error` no meio dele)."""
     router = APIRouter()
 
     @router.post("/chat")
     async def post_chat(request: Request, payload: ChatRequest) -> StreamingResponse:
         message = _validated_message(payload.message)
+        _enforce_rate_limit(request, rate_limiter, trusted_proxy_hops)
         return StreamingResponse(
             _chat_stream(
                 request, agent_service, event_bus, payload.session_id, message, shutdown_event
@@ -134,6 +144,22 @@ def _validated_message(raw: str) -> str:
             "Your message is too long. Please keep it under 2000 characters.",
         )
     return stripped
+
+
+def _enforce_rate_limit(
+    request: Request, rate_limiter: RateLimiter, trusted_proxy_hops: int
+) -> None:
+    """Teto por IP/minuto e por IP/dia (SEC1, #55). `429` com `Retry-After`, nunca um
+    evento `error` — o turno ainda nem começou a custar tokens do agente."""
+    client_ip = resolve_client_ip(request, trusted_proxy_hops)
+    decision = rate_limiter.check(client_ip)
+    if not decision.allowed:
+        raise ApiError(
+            429,
+            "too_many_requests",
+            "Too many messages in a short time. Please wait a moment and try again.",
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
 
 
 def _put_nowait_if_loop_alive(
