@@ -18,6 +18,7 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _DOMAIN_DIR = _BACKEND_ROOT / "src" / "barber_demo" / "domain"
 _VIOLATION_FILE = _DOMAIN_DIR / "_lint_violation_tmp.py"
 _FORBIDDEN_VIOLATION_FILE = _DOMAIN_DIR / "_lint_violation_forbidden_tmp.py"
+_LANGCHAIN_VIOLATION_FILE = _DOMAIN_DIR / "_lint_violation_langchain_tmp.py"
 
 
 def _lint_imports_command() -> list[str]:
@@ -58,6 +59,7 @@ def _no_orphan_violation_file() -> None:
     """
     _VIOLATION_FILE.unlink(missing_ok=True)
     _FORBIDDEN_VIOLATION_FILE.unlink(missing_ok=True)
+    _LANGCHAIN_VIOLATION_FILE.unlink(missing_ok=True)
 
 
 def test_clean_architecture_contract_passes_on_the_real_codebase() -> None:
@@ -90,4 +92,22 @@ def test_domain_importing_a_framework_package_breaks_the_lint() -> None:
         _FORBIDDEN_VIOLATION_FILE.unlink(missing_ok=True)
 
     assert result.returncode != 0, "import-linter deveria falhar com domain -> psycopg"
+    assert "domain" in result.stdout.lower()
+
+
+def test_domain_importing_langchain_breaks_the_lint() -> None:
+    """`forbidden_modules` é mantida à mão: prova que `langchain_core` está nela,
+    mesmo que o SDK de tool-use próprio (D3) seja trocado por LangChain atrás do
+    port (ticket L2, #61) — domain e application continuam sem poder importá-lo.
+    """
+    _LANGCHAIN_VIOLATION_FILE.write_text(
+        "# Arquivo temporário: domain importando langchain_core, violação proposital.\n"
+        "import langchain_core  # noqa: F401\n"
+    )
+    try:
+        result = _run_import_linter()
+    finally:
+        _LANGCHAIN_VIOLATION_FILE.unlink(missing_ok=True)
+
+    assert result.returncode != 0, "import-linter deveria falhar com domain -> langchain_core"
     assert "domain" in result.stdout.lower()
