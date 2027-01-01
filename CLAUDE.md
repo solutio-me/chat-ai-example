@@ -41,7 +41,7 @@ Demo de 1 a 2 minutos de um agente de atendimento por chat, para um vídeo de pr
 
 ## Arquitetura (spec seção 4; decisões D1 a D8 em `docs/arquitetura-demo.md`)
 
-- Python 3.12 em Clean Architecture (`domain` / `application` / `infrastructure` / `interfaces`, contrato imposto pelo import-linter), FastAPI. O agente é um **loop próprio de tool-use no SDK da Anthropic** (D3; diverge da spec, que pedia LangChain), sem LangGraph; Claude pela API da Anthropic (`ANTHROPIC_API_KEY` em `.env`, nunca no código).
+- Python 3.12 em Clean Architecture (`domain` / `application` / `infrastructure` / `interfaces`, contrato imposto pelo import-linter), FastAPI. A camada `LlmClient` do agente migra para **LangChain (`langchain-anthropic`)** (D3; tickets #60 a #65), selecionável por `LLM_BACKEND=langchain|anthropic`; enquanto o #63 não mergear, o padrão segue o adaptador do SDK da Anthropic. **Sem LangGraph** (fora do escopo). Claude pela API da Anthropic (`ANTHROPIC_API_KEY` em `.env`, nunca no código).
 - **Determinismo:** sem `temperature` e sem `effort` na chamada ao modelo (o modelo configurado rejeita `effort`). A estabilidade vem do prompt, do relógio fixo (`NOW`), do seed idempotente e de evals que afirmam comportamento, não texto exato.
 - Ferramentas (módulo único, com wrapper MCP fino **opcional**, tickets M1/M2): `get_free_slots`, `book_appointment` (nunca dois no mesmo horário), `cancel_appointment` (regra das 2 horas), `handoff_to_human(reason, summary)`.
 - RAG em pgvector (PostgreSQL em Docker local); agenda no mesmo Postgres ou SQLite.
