@@ -25,7 +25,7 @@ from barber_demo.application.events import AgentEvent
 from barber_demo.application.handoff import HandOffToHuman
 from barber_demo.application.knowledge import KnowledgeRetriever
 from barber_demo.application.llm import LlmConfigurationError
-from barber_demo.application.ports import Clock
+from barber_demo.application.ports import Clock, LlmClient
 from barber_demo.application.scheduling import BookAppointment, CancelAppointment, GetFreeSlots
 from barber_demo.application.tools.registry import ToolRegistry
 from barber_demo.application.tools.schemas import TOOL_SCHEMAS
@@ -34,6 +34,7 @@ from barber_demo.infrastructure.anthropic.client import AnthropicLlmClient
 from barber_demo.infrastructure.config import Settings
 from barber_demo.infrastructure.embeddings.fastembed_adapter import FastEmbedAdapter
 from barber_demo.infrastructure.events.in_process_bus import InProcessEventBus
+from barber_demo.infrastructure.langchain.client import LangChainLlmClient
 from barber_demo.infrastructure.postgres.appointment_ownership import (
     PostgresAppointmentOwnership,
 )
@@ -137,6 +138,7 @@ def build_composition(settings: Settings | None = None) -> Composition:
     (ticket G4b, #31)."""
     resolved_settings = settings if settings is not None else Settings.from_env()
     _require_real_agent_config(resolved_settings)
+    _require_no_remote_tracing(resolved_settings)
 
     pool = build_pool(resolved_settings.database_url, min_size=1, max_size=5)  # type: ignore[arg-type]
     try:
@@ -205,9 +207,7 @@ def _build_composition_with_pool(settings: Settings, pool: ConnectionPool) -> Co
     )
 
     try:
-        llm = AnthropicLlmClient(
-            api_key=settings.anthropic_api_key, model=settings.anthropic_model
-        )
+        llm = _build_llm_client(settings)
     except LlmConfigurationError as exc:
         # Não deveria acontecer (já validado por `_require_real_agent_config` acima),
         # mas se acontecer não é um bug interno para vazar como stack trace — é a
@@ -233,6 +233,49 @@ def _build_composition_with_pool(settings: Settings, pool: ConnectionPool) -> Co
         handoff_repo=handoff_repo,
         service_catalog=service_catalog,
     )
+
+
+def _build_llm_client(settings: Settings) -> LlmClient:
+    """Seleciona o adaptador de `application.ports.LlmClient` por `LLM_BACKEND`
+    (ticket L4, #63) — espelha o padrão `USE_MCP` do #46: a troca acontece só aqui,
+    `AgentService` recebe sempre o mesmo port e nunca sabe qual adaptador está por
+    trás. `Settings` já validou `LLM_BACKEND` em `langchain`/`anthropic`
+    (`_parse_llm_backend`), então o `else` abaixo é sempre o caso "anthropic"."""
+    if settings.llm_backend == "langchain":
+        return LangChainLlmClient(
+            api_key=settings.anthropic_api_key, model=settings.anthropic_model
+        )
+    return AnthropicLlmClient(api_key=settings.anthropic_api_key, model=settings.anthropic_model)
+
+
+def _require_no_remote_tracing(settings: Settings) -> None:
+    """Recusa cedo, com mensagem clara, qualquer sinal de tracing remoto do
+    LangChain/LangSmith ligado no ambiente (ticket L4, #63: "garantir ausência de
+    tracing remoto"). `langchain-anthropic` só entra em produção quando
+    `LLM_BACKEND=langchain`, mas a checagem roda sempre — um `LANGSMITH_API_KEY`
+    esquecido no ambiente não deve ficar invisível só porque o backend ativo hoje é
+    `anthropic`.
+
+    `settings.remote_tracing_active_vars` cobre as 5 variáveis confirmadas na fonte
+    instalada (`_REMOTE_TRACING_ENV_VARS` em `infrastructure/config.py`:
+    `LANGCHAIN_TRACING_V2`/`LANGSMITH_TRACING_V2` — `langsmith.utils.tracing_is_enabled`
+    — e `LANGCHAIN_TRACING`/`LANGSMITH_TRACING`/`LANGCHAIN_HANDLER` — tracer v1 legado
+    em `langchain_core.callbacks.manager`). Nenhum valor de variável é lido por
+    `Settings` (só o nome, quando ativa, ou a presença para as chaves), então esta
+    mensagem nunca tem segredo para vazar.
+    """
+    active = [f"{name} ativa" for name in settings.remote_tracing_active_vars]
+    if settings.langsmith_api_key_present:
+        active.append("LANGSMITH_API_KEY definida")
+    if settings.langchain_api_key_present:
+        active.append("LANGCHAIN_API_KEY definida")
+    if active:
+        raise CompositionError(
+            "Tracing remoto do LangChain ativo, nunca permitido neste demo: "
+            + ", ".join(active)
+            + ". Remova essas variáveis de ambiente (e do .env) antes de usar o "
+            "agente real."
+        )
 
 
 def _require_real_agent_config(settings: Settings) -> None:

@@ -180,6 +180,32 @@ else
   fi
 fi
 
+# 7b. Sem tracing remoto do LangChain/LangSmith (ticket L4, #63) -------------------
+# Nenhuma destas deve existir em nenhum ambiente do demo; `build_composition` também
+# recusa a montagem se alguma estiver presente (mesma lista e mesmo critério de
+# "valor ligado" de `_REMOTE_TRACING_ENV_VARS`/`_is_remote_tracing_value_active` em
+# `backend/src/barber_demo/infrastructure/config.py` — confirmadas na fonte
+# instalada de langsmith/langchain_core na revisão do #63). Só a PRESENÇA/um valor
+# "ligado" é checado aqui, nunca o valor em si.
+is_tracing_value_active() {  # vazio ou variação de "desligado" -> inativo
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    ''|0|false|no|off|none) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+tracing_hits=''
+for var in LANGCHAIN_TRACING_V2 LANGSMITH_TRACING_V2 LANGCHAIN_TRACING LANGSMITH_TRACING LANGCHAIN_HANDLER; do
+  is_tracing_value_active "$(env_value "$var")" && tracing_hits="$tracing_hits $var"
+done
+[ -n "$(env_value LANGSMITH_API_KEY)" ] && tracing_hits="$tracing_hits LANGSMITH_API_KEY"
+[ -n "$(env_value LANGCHAIN_API_KEY)" ] && tracing_hits="$tracing_hits LANGCHAIN_API_KEY"
+if [ -z "$tracing_hits" ]; then
+  ok "sem tracing remoto do LangChain/LangSmith" "nenhuma variável de tracing/API key ativa"
+else
+  fail "sem tracing remoto do LangChain/LangSmith" "presente(s):$tracing_hits" \
+       "remova essas variáveis do $ENV_FILE (nunca permitidas neste demo)"
+fi
+
 # 8b. AGENT_MODE (a gravação usa o agente real) ------------------------------------
 agent_mode="$(env_value AGENT_MODE)"; agent_mode="${agent_mode:-scripted}"
 case "$agent_mode" in
