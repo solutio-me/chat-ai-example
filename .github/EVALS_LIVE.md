@@ -5,7 +5,7 @@ Roda os 10 evals contra o agente **real** (API paga da Anthropic), **só antes d
 ## Como usar (por release)
 
 1. O release-please abre/atualiza o PR de release (`release-please--branches--main`).
-2. **Actions → "Evals ao vivo" → Run workflow**, escolhendo a branch `release-please--branches--main`.
+2. **Actions → "Evals ao vivo" → Run workflow**, escolhendo a branch `release-please--branches--main`. O workflow só existe nessa branch depois que ela incorpora a `main` que o contém; se o GitHub responder 422 ("workflow not found"), atualize a branch do PR de release (ele se atualiza no próximo push na `main`) ou dispare em `main`.
 3. Um revisor do environment aprova a execução (o job fica parado até lá).
 4. Passou → pode mesclar o PR de release (a mesclagem cria a tag). Falhou → **não mescle**; corrija e rode de novo. Sem retry automático; no máximo 1 reexecução manual ("Re-run") por tentativa.
 
@@ -21,7 +21,7 @@ Só depois deste workflow estar revisado e na `main`. **A chave nunca vai por ch
    - **Deployment branches and tags**: *Selected* → `main`, `release-please--*` e a tag `v*`.
 2. No environment:
    - **Secret** `ANTHROPIC_API_KEY`: chave **dedicada** a este gate, criada no Console da Anthropic **com teto de gasto mensal** (um workspace só para os evals). Secret do *environment*, nunca do repositório.
-   - **Variable** `ANTHROPIC_MODEL`: o id do modelo (não é segredo).
+   - **Secret** `ANTHROPIC_MODEL`: o id do modelo. É secret de propósito: o repositório é público e uma *variable* apareceria em texto puro no cabeçalho do log.
 3. Sem `RELEASE_PLEASE_TOKEN` nada muda aqui.
 
 ## Garantias
