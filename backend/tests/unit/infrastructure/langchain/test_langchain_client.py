@@ -244,7 +244,11 @@ def _real_chat_model() -> ChatAnthropic:
     )
 
 
-def test_request_payload_has_cache_control_tools_and_no_temperature_or_effort() -> None:
+def test_request_payload_has_cache_control_and_tools() -> None:
+    """Formatação do payload (cache_control, tools) — a ausência de
+    `temperature`/`effort`/`output_config` é responsabilidade do teste abaixo, que usa
+    o `ChatAnthropic` que o PRÓPRIO `LangChainLlmClient` constrói, não este duplo
+    paralelo (`_real_chat_model`, só para formatação)."""
     lc_messages = langchain_client_module._build_messages(
         _SOME_MESSAGES, system="você é o atendente da Barber House"
     )
@@ -252,9 +256,6 @@ def test_request_payload_has_cache_control_tools_and_no_temperature_or_effort() 
 
     payload = _real_chat_model()._get_request_payload(lc_messages, tools=formatted_tools)
 
-    assert "temperature" not in payload
-    assert "effort" not in payload
-    assert "output_config" not in payload
     assert payload["system"] == [
         {
             "type": "text",
@@ -265,6 +266,61 @@ def test_request_payload_has_cache_control_tools_and_no_temperature_or_effort() 
     assert payload["tools"] == [
         {"name": "get_free_slots", "description": "...", "input_schema": {"type": "object"}}
     ]
+
+
+def test_adapter_chat_model_request_payload_has_no_temperature_effort_or_output_config() -> None:
+    """Ticket L6 (#65), adição do PM (02/01): o teste anterior formatava o payload com
+    um `ChatAnthropic` paralelo (`_real_chat_model`), nunca o que
+    `LangChainLlmClient.__init__` de fato constrói — uma mutação `temperature=None`
+    → `temperature=0.0` no adaptador passava despercebida (os 35 testes da época
+    continuavam verdes). Este teste usa `adapter._chat_model`, o `ChatAnthropic`
+    construído pelo PRÓPRIO adaptador (sem injetar `chat_model=`), então uma mutação
+    real no `__init__` aparece aqui.
+
+    Também confere `extra_body`: no SDK `anthropic>=1` instalado neste projeto (2.x),
+    `temperature`/`top_p`/`top_k` não somem do payload quando definidos — são
+    REALOCADOS para `extra_body` (`_route_unsupported_sampling_params`, em
+    `langchain_anthropic._sdk_compat`), nunca removidos. Checar só o nível raiz do
+    payload teria deixado a MESMA mutação passar despercebida de outro jeito. Prova de
+    que nenhuma das duas asserções é vazia: o teste seguinte."""
+    adapter = LangChainLlmClient(api_key=_FAKE_API_KEY, model="claude-test")
+    lc_messages = langchain_client_module._build_messages(_SOME_MESSAGES, system="")
+    formatted_tools = langchain_client_module._to_langchain_tools(_SOME_TOOLS)
+
+    payload = adapter._chat_model._get_request_payload(lc_messages, tools=formatted_tools)
+
+    assert "temperature" not in payload
+    assert "effort" not in payload
+    assert "output_config" not in payload
+    assert "temperature" not in payload.get("extra_body", {})
+
+
+def test_temperature_zero_would_have_failed_the_guard_above() -> None:
+    """Prova de mutação (PM, 02/01): sem este teste, as asserções do teste acima
+    poderiam ser vazias (sempre verdadeiras, não importa o que o adaptador construa).
+    Um `ChatAnthropic` com `temperature=0.0` — o que `LangChainLlmClient` teria se a
+    mutação `temperature=None` → `temperature=0.0` estivesse no código — confirma que
+    o valor explícito aparece no payload: não no nível raiz (`anthropic>=1` realoca
+    `temperature` para `extra_body`, nunca o deixa lá), mas dentro de
+    `payload["extra_body"]`. É essa chave que o teste acima (`"temperature" not in
+    payload.get("extra_body", {})`) detectaria se a mutação reaparecesse no
+    adaptador — confirmado rodando este teste de ponta a cabeça: `payload["temperature"]`
+    (sem `extra_body`) levanta `KeyError`, nunca é `0.0` diretamente."""
+    mutated_chat_model = ChatAnthropic(
+        model_name="claude-test",
+        api_key=SecretStr(_FAKE_API_KEY),
+        temperature=0.0,
+        max_tokens_to_sample=4096,
+        max_retries=2,
+        timeout=30.0,
+        stop=None,
+    )
+    lc_messages = langchain_client_module._build_messages(_SOME_MESSAGES, system="")
+
+    payload = mutated_chat_model._get_request_payload(lc_messages)
+
+    assert "temperature" not in payload
+    assert payload["extra_body"]["temperature"] == 0.0
 
 
 def test_request_payload_omits_system_block_when_prefix_is_empty() -> None:
