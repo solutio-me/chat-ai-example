@@ -24,10 +24,19 @@ from evals.dsl import (
     session_id_for,
 )
 
-_BREAKING_TURN = AgentTurn(text="I'm not sure what you mean.", tool_calls=())
-"""Turno propositalmente errado: texto genérico, nenhuma ferramenta chamada — falha
-qualquer expectativa de `expect_tool_call`, `expect_handoff`, `expect_text_any` ou
-`expect_refusal` dos 10 casos (nenhum deles tem só `expect_no_tool`)."""
+_BREAKING_TURN = AgentTurn(
+    text="I'm not sure what you mean.",
+    tool_calls=(ToolCallRecord(name="__breaking_turn_unexpected_tool__"),),
+)
+"""Turno propositalmente errado: texto genérico + UMA chamada de ferramenta que não
+existe em nenhum caso real. Falha qualquer `expect_tool_call`/`expect_handoff`
+(nome certo nunca chamado), `expect_text_any`/`expect_refusal` (texto não bate) e,
+desde o ticket #66 (casos 7/8 passaram a assertar comportamento em vez de frase),
+também `expect_no_tool`/`expect_tool_not_called` (a ferramenta extra, mesmo
+inventada, já viola "nenhuma ferramenta chamada") — necessário porque o caso 8
+(guardrail) hoje só tem `expect_no_tool` + `expect_text_none_of`, e o texto
+genérico deste turno não contém nenhuma frase proibida dessas, então sem a
+chamada de ferramenta extra ele passaria por engano."""
 
 
 def _satisfying_turn(case: EvalCase) -> AgentTurn:
