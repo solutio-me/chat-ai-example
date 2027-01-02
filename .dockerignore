@@ -1,0 +1,45 @@
+# Contexto de build enxuto. Segredos e material local NUNCA entram na imagem.
+.git
+.github
+.gitignore
+.agentsroom
+.claude
+.mcp.json
+.agents
+.grok
+.vibe
+.kimi-code
+graphify-out
+.local
+docs
+
+# Segredos
+.env
+.env.*
+*.pem
+*.key
+
+# Infra local e artefatos
+infra
+scripts
+mk
+Makefile
+**/.DS_Store
+**/*.log
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+backend/.cache
+backend/tests
+backend/evals
+
+# Flutter (o build web é gerado dentro da imagem)
+frontend/build
+frontend/.dart_tool
+frontend/.flutter-plugins*
+frontend/test
