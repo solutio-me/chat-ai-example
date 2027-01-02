@@ -1,0 +1,128 @@
+# CI3 (#52): gate de evals contra o agente REAL (chamada paga à API da Anthropic).
+#
+# Roda SÓ antes de publicar a versão, nunca em PR nem em merge:
+#   - gatilho manual (`workflow_dispatch`) ou chamada por outro workflow (`workflow_call`,
+#     para o job de publicação do DK2 usar como `needs`). Não há `pull_request`, `push`
+#     nem `schedule` aqui de propósito.
+#   - Posição no fluxo: dispare sobre a branch do PR de release
+#     (`release-please--branches--main`) ANTES de mesclá-lo (a mesclagem cria a tag).
+#     O check "Evals ao vivo" aparece no PR de release; falhou → não mescle.
+#
+# Proteções (configuradas pelo admin no GitHub, ver .github/EVALS_LIVE.md):
+#   - Environment `evals-live` com REVISOR OBRIGATÓRIO: o job fica parado até aprovação.
+#   - Secret `ANTHROPIC_API_KEY` SÓ no environment (chave dedicada com teto de gasto).
+#   - `concurrency` de 1 execução e SEM retry automático (nenhum `retry`, nenhum loop).
+#     No máximo 1 reexecução manual ("Re-run") depois de ler o erro.
+#
+# Segredos: só o passo dos evals recebe a chave, por `env:`, e ela nunca é impressa:
+# sem `set -x`, sem `env`/`printenv`, e mascarada com `::add-mask::` (defesa em
+# profundidade; o GitHub já mascara secrets).
+name: Evals ao vivo
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+# Menor privilégio: só leitura do repositório.
+permissions:
+  contents: read
+
+# Uma execução por vez, nunca cancelar no meio (cancelar desperdiça chamadas pagas).
+concurrency:
+  group: evals-live
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  evals-live:
+    name: Evals ao vivo
+    # Só main, a branch do PR de release ou uma tag de versão. O mesmo limite deve
+    # valer nas "Deployment branches" do environment (defesa real; isto é o 1º filtro
+    # e evita pedir aprovação à toa para uma ref errada).
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/heads/release-please--') ||
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: evals-live
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      UV_PYTHON: "3.12"
+      # Service container efêmero, sem senha (auth trust): nada que pareça segredo.
+      # Banco `_eval`, separado de produção e do `_test` do J2; morre com o job.
+      EVAL_DATABASE_URL: postgresql://ci@127.0.0.1:5432/barber_house_eval
+      # Mesmos valores do .env.example / contrato: relógio fixo e fuso do negócio.
+      NOW: "2026-06-18T13:00:00-07:00"
+      BUSINESS_TZ: America/Phoenix
+      AGENT_MODE: real
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: barber_house_eval
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d barber_house_eval"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Instalar dependências (lockfile exato)
+        run: uv sync --all-groups --locked
+
+      # O modelo de embeddings (e5-large, ~2 GB) vai para backend/.cache/fastembed.
+      # A chave do cache muda quando o modelo ou o downloader mudam.
+      - name: Cache do modelo de embeddings
+        id: models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: backend/.cache/fastembed
+          key: fastembed-${{ runner.os }}-${{ hashFiles('backend/src/barber_demo/infrastructure/embeddings/constants.py', 'backend/src/barber_demo/infrastructure/embeddings/download.py', 'backend/uv.lock') }}
+      - name: Baixar o modelo de embeddings (só se o cache falhou)
+        if: steps.models.outputs.cache-hit != 'true'
+        run: uv run python -m barber_demo.infrastructure.embeddings.download
+
+      # Passos de banco: DATABASE_URL aponta para o banco `_eval` (nunca outro), sem a chave.
+      - name: Criar extensões (vector, btree_gist)
+        run: >-
+          psql -h 127.0.0.1 -U ci -d barber_house_eval -v ON_ERROR_STOP=1
+          -c 'CREATE EXTENSION IF NOT EXISTS vector'
+          -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
+      - name: Migrar, semear e ingerir a base de conhecimento (banco _eval)
+        env:
+          DATABASE_URL: ${{ env.EVAL_DATABASE_URL }}
+        run: |
+          uv run python -m barber_demo.infrastructure.postgres.migrations
+          uv run python -m barber_demo.infrastructure.postgres.seed
+          uv run python -m barber_demo.infrastructure.postgres.knowledge_ingest
+
+      # Única etapa com a chave. Uma só tentativa: falhou, o job falha e a release fica
+      # bloqueada. Não há retry automático.
+      - name: Evals contra o agente real (passou / não passou)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Não é segredo (a versão do modelo não aparece na tela); variável do environment.
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+        run: |
+          if [ -z "${ANTHROPIC_API_KEY}" ] || [ -z "${ANTHROPIC_MODEL}" ]; then
+            echo "::error::ANTHROPIC_API_KEY (secret) e ANTHROPIC_MODEL (variável) devem existir no environment evals-live."
+            exit 1
+          fi
+          echo "::add-mask::${ANTHROPIC_API_KEY}"
+          uv run python -m evals live
