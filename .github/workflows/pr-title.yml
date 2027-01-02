@@ -1,0 +1,49 @@
+# CI2 (#51): exige título de PR no padrão Conventional Commits.
+# Com squash, o título do PR vira a mensagem do commit na main, e é dele que o
+# release-please calcula o semver. Sem segredos, sem `pull_request_target`.
+name: Título do PR
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+# Menor privilégio: só leitura (a ação só lê o título do evento).
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    # Este nome é o que a branch protection deve exigir (ver .github/BRANCH_PROTECTION.md).
+    name: Título do PR (conventional)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@b0fd9c20aede61f407aa35cbbc880859a51ceac5 # v6.1.5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          # Tipos que o release-please entende. feat → minor, fix → patch;
+          # os demais não geram versão, só aparecem (ou não) no changelog.
+          types: |
+            feat
+            fix
+            perf
+            revert
+            docs
+            style
+            refactor
+            test
+            build
+            ci
+            chore
+          requireScope: false
+          # Não escrever "(#N)" à mão: o GitHub acrescenta o número no squash.
+          subjectPattern: ^(?!.*\(#\d+\)\s*$).+$
+          subjectPatternError: |
+            O título "{title}" termina com "(#N)". Tire o número do PR: o GitHub
+            acrescenta sozinho no squash, e escrito à mão ele duplica.

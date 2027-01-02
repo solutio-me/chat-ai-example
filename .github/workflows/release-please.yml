@@ -1,0 +1,44 @@
+# CI2 (#51): versionamento automático com release-please.
+# A cada push na main abre/atualiza o PR de release (CHANGELOG + semver); ao mesclar
+# esse PR, cria a tag vX.Y.Z e o GitHub Release. feat → minor, fix → patch;
+# antes da 1.0 um breaking change só sobe o minor (`bump-minor-pre-major`).
+# Config em release-please-config.json e .release-please-manifest.json.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# Sem concurrency cancelável: duas execuções simultâneas brigariam pelo mesmo PR.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+# Menor privilégio para o que o release-please faz: branch + PR + tag + release.
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          # Com o GITHUB_TOKEN padrão, o PR de release NÃO dispara o CI (regra do
+          # GitHub contra recursão) e os checks obrigatórios ficam pendentes.
+          # Para o CI rodar nele, crie o secret RELEASE_PLEASE_TOKEN (PAT
+          # fine-grained, só este repo: Contents e Pull requests em read/write).
+          # Sem o secret, cai no token padrão e o fluxo funciona com o
+          # contorno descrito em .github/BRANCH_PROTECTION.md.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
