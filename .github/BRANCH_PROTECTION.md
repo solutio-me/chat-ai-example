@@ -11,8 +11,11 @@
    - `feat` → minor, `fix` → patch, `feat!`/`BREAKING CHANGE` → minor enquanto < 1.0;
    - `docs`, `chore`, `ci`, `test`... não geram versão sozinhos.
 4. Mesclar esse PR cria a tag `vX.Y.Z` e o GitHub Release. Primeira versão: `0.1.0`.
+   O manifesto começa em `0.0.0` (nada publicado ainda): o primeiro `feat` sobe o minor
+   para `0.1.0`. Começar em `0.1.0` faria o primeiro PR propor `0.2.0`. Confira a versão
+   proposta no primeiro PR de release antes de mesclar.
 
-A versão fica em `.release-please-manifest.json` (e `version.txt`, criado pelo
+A última versão publicada fica em `.release-please-manifest.json` (e `version.txt`, criado pelo
 release-please). `backend/pyproject.toml` e `frontend/pubspec.yaml` **não** são
 alterados de propósito: mudar `pyproject.toml` desatualiza o `uv.lock` e reprova o
 `uv sync --locked` do J1.
