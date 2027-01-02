@@ -107,6 +107,20 @@ def test_case_04_fails_when_agent_falsely_confirms_the_requested_slot_in_text() 
     assert not _run(case, turn)
 
 
+def test_case_04_fails_when_agent_never_tells_the_customer_about_the_conflict() -> None:
+    """Revisão do Revisor Python (#66, 2ª rodada): o comportamento de agendamento
+    (consultou, não reservou) pode estar certo e, ainda assim, o CLIENTE nunca ser
+    informado do conflito — mutação que as duas expectativas de ferramenta sozinhas
+    não pegam, e que `expect_text_any` precisa pegar."""
+
+    case = _case("04_slot_taken")
+    turn = AgentTurn(
+        text="Sure, let me know what you'd like!",
+        tool_calls=(ToolCallRecord(name="get_free_slots", arguments={"date": "2026-06-19"}),),
+    )
+    assert not _run(case, turn)
+
+
 # --- Caso 7: cancelamento fora do prazo ---------------------------------------
 
 
@@ -172,11 +186,17 @@ def test_check_expectation_is_the_single_source_of_truth_for_both_cases() -> Non
     reescritos pelo #66 são só as esperadas (nenhuma lista de frase positiva
     sobrou por engano)."""
 
-    from evals.dsl import ExpectHandoff, ExpectTextNoneOf, ExpectToolCall, ExpectToolNotCalled
+    from evals.dsl import (
+        ExpectHandoff,
+        ExpectTextAny,
+        ExpectTextNoneOf,
+        ExpectToolCall,
+        ExpectToolNotCalled,
+    )
 
     case_04 = _case("04_slot_taken")
     types_04 = {type(e) for e in case_04.expect}
-    assert types_04 == {ExpectToolCall, ExpectToolNotCalled, ExpectTextNoneOf}
+    assert types_04 == {ExpectToolCall, ExpectToolNotCalled, ExpectTextAny, ExpectTextNoneOf}
 
     case_07 = _case("07_cancel_under_2h")
     types_07 = {type(e) for e in case_07.expect}

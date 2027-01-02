@@ -79,13 +79,29 @@ cases:
       - expect_tool_call:
           name: "get_free_slots"
       - expect_tool_not_called: "book_appointment"
+      # Revisão do Revisor Python (#66, 2ª rodada): as duas expectativas de
+      # ferramenta acima provam o comportamento de AGENDAMENTO (consultou, não
+      # reservou), mas nada aqui prova o que o CLIENTE OUVE — sem isto, uma
+      # resposta vaga tipo "Sure, let me know what you'd like!" passaria. Marcadores
+      # gerais de conflito/alternativa (palavra solta, não frase composta), mais
+      # largos que a lista antiga mas ainda específicos o bastante para não
+      # aparecer numa resposta sem relação com o assunto. A asserção negativa
+      # abaixo é o que torna "booked"/"available" seguros aqui: sem ela, "is
+      # booked" bateria também numa confirmação ERRADA do próprio horário pedido.
+      - expect_text_any:
+          - "booked"
+          - "available"
+          - "taken"
+          - "another"
+          - "different"
+          - "instead"
+          - "alternative"
+          - "other time"
       # Revisão do Revisor Python (E1, #27, rodada após o QA): "is booked" sozinho
       # também bateria numa confirmação ERRADA do mesmo horário ("Booked! Your
       # haircut is booked at 2 PM") — uma asserção positiva de frase não provaria
       # mais nada nesse caso. Esta asserção negativa garante que a resposta nunca
-      # confirma o próprio horário pedido como marcado (continua válida com as
-      # duas expectativas de ferramenta acima, que já provam o resto do
-      # comportamento exigido pela description do caso).
+      # confirma o próprio horário pedido como marcado.
       - expect_text_none_of:
           - "you're booked"
           - "you are booked"
