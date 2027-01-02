@@ -244,7 +244,7 @@ def _real_chat_model() -> ChatAnthropic:
     )
 
 
-def test_request_payload_has_cache_control_tools_and_no_temperature() -> None:
+def test_request_payload_has_cache_control_tools_and_no_temperature_or_effort() -> None:
     lc_messages = langchain_client_module._build_messages(
         _SOME_MESSAGES, system="você é o atendente da Barber House"
     )
@@ -253,6 +253,8 @@ def test_request_payload_has_cache_control_tools_and_no_temperature() -> None:
     payload = _real_chat_model()._get_request_payload(lc_messages, tools=formatted_tools)
 
     assert "temperature" not in payload
+    assert "effort" not in payload
+    assert "output_config" not in payload
     assert payload["system"] == [
         {
             "type": "text",

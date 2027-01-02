@@ -162,6 +162,8 @@ def test_request_marks_stable_system_prefix_with_cache_control() -> None:
     request = messages_resource.last_request
     assert request is not None
     assert "temperature" not in request
+    assert "effort" not in request
+    assert "output_config" not in request
     assert request["system"] == [
         {
             "type": "text",
