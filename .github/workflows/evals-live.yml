@@ -117,12 +117,14 @@ jobs:
       - name: Evals contra o agente real (passou / não passou)
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          # Não é segredo (a versão do modelo não aparece na tela); variável do environment.
-          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          # Secret (não variável): o repositório é público e o log também; um secret é
+          # mascarado no cabeçalho do passo, uma variável apareceria em texto puro.
+          ANTHROPIC_MODEL: ${{ secrets.ANTHROPIC_MODEL }}
         run: |
           if [ -z "${ANTHROPIC_API_KEY}" ] || [ -z "${ANTHROPIC_MODEL}" ]; then
-            echo "::error::ANTHROPIC_API_KEY (secret) e ANTHROPIC_MODEL (variável) devem existir no environment evals-live."
+            echo "::error::ANTHROPIC_API_KEY (secret) e ANTHROPIC_MODEL (secrets) devem existir no environment evals-live."
             exit 1
           fi
           echo "::add-mask::${ANTHROPIC_API_KEY}"
+          echo "::add-mask::${ANTHROPIC_MODEL}"
           uv run python -m evals live
