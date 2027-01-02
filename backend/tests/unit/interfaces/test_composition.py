@@ -123,6 +123,20 @@ def test_build_llm_client_selects_langchain_when_requested() -> None:
     assert isinstance(llm, LangChainLlmClient)
 
 
+def test_build_llm_client_rolls_back_to_anthropic_when_explicitly_requested() -> None:
+    """Ticket L6 (#65): decisão registrada de manter `AnthropicLlmClient` como
+    fallback/rollback DOCUMENTADO, não um código de transição a apagar depois. Este
+    teste prova o rollback em si — `LLM_BACKEND=anthropic` sempre volta ao SDK direto,
+    independente do que uma versão futura vier a usar como padrão — e não só o caso
+    "variável ausente" do teste de default acima, que deixaria de cobrir o rollback no
+    dia em que o padrão virar `langchain`."""
+    settings = _settings(LLM_BACKEND="anthropic")
+
+    llm = composition_module._build_llm_client(settings)
+
+    assert isinstance(llm, AnthropicLlmClient)
+
+
 @pytest.mark.parametrize(
     "overrides",
     [

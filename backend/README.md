@@ -111,6 +111,7 @@ código-fonte, só em `.env`, fora do versionamento):
 | `DATABASE_URL` | Conexão com o Postgres (RAG + agenda) |
 | `ANTHROPIC_API_KEY` | Chave da API da Anthropic |
 | `ANTHROPIC_MODEL` | Modelo usado pelo agente |
+| `LLM_BACKEND` | `anthropic` (padrão, `AnthropicLlmClient` sobre o SDK direto) ou `langchain` (`LangChainLlmClient` sobre `ChatAnthropic`), ambos atrás do mesmo port `application.ports.LlmClient` (`_build_llm_client` em `interfaces/composition.py`, ticket L4/#63). `AnthropicLlmClient` é mantido como fallback/rollback documentado, não um código de transição a remover (decisão L6, #65): rollback é `LLM_BACKEND=anthropic` no `.env` + restart/redeploy do processo, sem mudar código |
 | `AGENT_MODE` | `scripted` (fluxo roteirizado) ou `real` |
 | `USE_MCP` | Liga o wrapper MCP fino (opcional) sobre as ferramentas |
 | `CORS_ALLOW_ORIGINS` | Origens liberadas para CORS (lista separada por vírgula), só para desenvolvimento do Flutter Web em outra porta (`flutter run`). Vazia por padrão — em gravação/produção o frontend é servido pela mesma origem (H1), sem CORS. |
