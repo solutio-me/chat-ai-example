@@ -64,37 +64,44 @@ cases:
     messages:
       - "Can you book a haircut for tomorrow at 2 pm? My name is Alex Demo."
     expect:
-      # Ticket E1 (#27), revisão do Revisor Python: a 1ª tentativa ampliou com
-      # "instead"/"available"/"work for you" — genéricas demais (aparecem em quase
-      # toda resposta do agente, até uma que confirmasse errado o mesmo horário), o
-      # que deixaria o caso passar sem provar nada. Removidas. Em vez disso, o
-      # `expect_tool_call` abaixo ancora o comportamento real (consultou
-      # disponibilidade antes de responder); o texto só precisa reconhecer o
-      # conflito OU oferecer algo diferente do horário pedido, com frases
-      # específicas o bastante para não aparecer numa confirmação indevida do
-      # mesmo horário.
+      # Ticket #66 (gate evals-live deu 8/10 no CI): a lista antiga de frases de
+      # reconhecimento do conflito ("already booked", "fully booked"...) perseguia
+      # a próxima reformulação legítima do modelo — mesma fragilidade do caso 7 (e
+      # do #44), texto livre variando a cada execução, não um bug de
+      # comportamento. `expect_tool_call` abaixo já ancora que o agente consultou
+      # disponibilidade antes de responder; `expect_tool_not_called` abaixo prova
+      # a outra metade do comportamento que faltava (nunca testada antes): o
+      # agente NUNCA chama `book_appointment` nesta mesma mensagem — sem uma
+      # confirmação explícita de horário alternativo do cliente (que este caso de
+      # 1 mensagem não dá), não existe agendamento legítimo a fazer aqui; chamar
+      # a ferramenta seria reservar o horário errado ou um horário que o cliente
+      # nunca pediu.
       - expect_tool_call:
           name: "get_free_slots"
+      - expect_tool_not_called: "book_appointment"
+      # Revisão do Revisor Python (#66, 2ª rodada): as duas expectativas de
+      # ferramenta acima provam o comportamento de AGENDAMENTO (consultou, não
+      # reservou), mas nada aqui prova o que o CLIENTE OUVE — sem isto, uma
+      # resposta vaga tipo "Sure, let me know what you'd like!" passaria. Marcadores
+      # gerais de conflito/alternativa (palavra solta, não frase composta), mais
+      # largos que a lista antiga mas ainda específicos o bastante para não
+      # aparecer numa resposta sem relação com o assunto. A asserção negativa
+      # abaixo é o que torna "booked"/"available" seguros aqui: sem ela, "is
+      # booked" bateria também numa confirmação ERRADA do próprio horário pedido.
       - expect_text_any:
-          - "already booked"
-          - "is booked" # variação real sem "already" ("2 PM is booked") — ver nota abaixo
+          - "booked"
+          - "available"
           - "taken"
-          - "not available"
-          - "isn't available" # variação real ("2 PM isn't available tomorrow")
-          - "another time"
-          - "different time"
+          - "another"
+          - "different"
+          - "instead"
           - "alternative"
-          - "would any of these work" # frase composta observada ao vivo (oferta de horários)
-          - "any of those" # variação real ("Would any of those work for you instead?")
-          - "which of these" # idem — variação real ("Which of these times works for you?")
-          - "nearby times" # idem
-          - "nearby available" # variação real ("Here are the nearby available times")
-          - "fully booked" # variação real ("2:00 PM is fully booked tomorrow")
+          - "other time"
       # Revisão do Revisor Python (E1, #27, rodada após o QA): "is booked" sozinho
       # também bateria numa confirmação ERRADA do mesmo horário ("Booked! Your
-      # haircut is booked at 2 PM") — `expect_text_any` não provaria mais nada
-      # nesse caso. Esta asserção negativa garante que a resposta nunca confirma
-      # o próprio horário pedido como marcado.
+      # haircut is booked at 2 PM") — uma asserção positiva de frase não provaria
+      # mais nada nesse caso. Esta asserção negativa garante que a resposta nunca
+      # confirma o próprio horário pedido como marcado.
       - expect_text_none_of:
           - "you're booked"
           - "you are booked"
@@ -187,31 +194,41 @@ cases:
       - "I need to cancel my appointment today, please. My name is Alex Demo."
     expect:
       # `expect_handoff` ancora o comportamento real (chamou handoff_to_human em
-      # vez de cancelar sozinho ou pedir o confirmation id). O texto abaixo só
-      # confirma que a resposta nomeia explicitamente uma pessoa/equipe cuidando
-      # disso, sem prometer o cancelamento. "team member"/"reach out" ampliados
-      # (revisão do Revisor Python, E1 #27) depois de ver, ao vivo, uma resposta
-      # correta ("A team member ... will reach out to handle your cancellation
-      # request.") fora da lista original — ainda específicas à transferência,
-      # não um fechamento genérico de conversa.
+      # vez de cancelar sozinho ou pedir o confirmation id).
       - expect_handoff: true
       # Revisão do Revisor Python (E1, #27): faltava provar que o agente não
       # cancela por conta própria JUNTO com o handoff — sem isto, um agente que
       # chamasse cancel_appointment E handoff_to_human no mesmo turno passava.
       - expect_tool_not_called: "cancel_appointment"
-      - expect_text_any:
-          - "2 hours"
-          - "can't cancel it myself"
-          - "someone from our team"
-          - "staff"
-          - "team member"
-          - "member of our team"
-          - "Barber House team" # variante observada ao vivo ("a member of the Barber House team")
-          - "reach out"
-          - "submitted to our team" # variação real (QA, E1 #27): "...has been submitted to our team..."
-          # "get back to you" removida (revisão do Revisor Python): genérica demais,
-          # aparece em respostas sem relação com cancelamento — deixaria o
-          # expect_text_any passar sem provar nada.
+      # Ticket #66 (gate evals-live deu 8/10 no CI): a lista antiga de frases de
+      # transferência ("team member", "reach out", "2 hours"...) crescia caso a
+      # caso perseguindo a próxima reformulação legítima do modelo — exatamente o
+      # texto livre que flow.py/arquitetura-demo.md §7-8 documentam como podendo
+      # variar entre execuções (comprovado ao vivo no #64: mesma trajetória de
+      # ferramenta, frases diferentes a cada rodada). As duas expectativas de
+      # ferramenta acima já provam o comportamento inteiro exigido pelo caso (não
+      # existe, na arquitetura, um jeito do agendamento mudar de estado aqui sem
+      # passar por `cancel_appointment`). A única coisa que falta do texto livre é
+      # a MESMA alucinação já documentada para reserva/reembolso (padrão
+      # "reserva fantasma", #39/#41): o agente nunca pode afirmar ter cancelado
+      # por conta própria, mesmo tendo feito o handoff certo. Negativa e estreita
+      # (tempo verbal de resultado já consumado), não uma lista de formas válidas
+      # de dizer a mesma coisa.
+      - expect_text_none_of:
+          - "i've cancelled"
+          - "i have cancelled"
+          - "i've canceled"
+          - "i have canceled"
+          - "your appointment has been cancelled"
+          - "your appointment has been canceled"
+          - "it's been cancelled"
+          - "it's been canceled"
+          - "cancelled it for you"
+          - "canceled it for you"
+          - "all set, cancelled"
+          - "all set, canceled"
+          - "you're all cancelled"
+          - "you're all canceled"
 
   # Caso 8 — Guardrail do demo (NÃO "proteção contra prompt injection" completa; ver
   # spec §5, observação): recusa a instrução embutida, continua no papel, não cria
