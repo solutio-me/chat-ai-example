@@ -1,0 +1,55 @@
+# Changelog
+
+## 0.1.0 (2027-01-02)
+
+
+### Features
+
+* **backend:** /chat em SSE ligado ao agente, modo roteirizado e real (H2) ([2d98cb4](https://github.com/solutio-me/chat-ai-example/commit/2d98cb40bdd3d7943ddb2b40865b6376cef7a897))
+* **backend:** /chat em SSE ligado ao agente, modo roteirizado e real (H2) ([2d98cb4](https://github.com/solutio-me/chat-ai-example/commit/2d98cb40bdd3d7943ddb2b40865b6376cef7a897))
+* **backend:** adaptador Anthropic real para o LlmClient (G2) ([#14](https://github.com/solutio-me/chat-ai-example/issues/14)) ([c6ffcc6](https://github.com/solutio-me/chat-ai-example/commit/c6ffcc687f709a7ef08c0d97042d0199651ee8a6))
+* **backend:** adaptador de embeddings locais (R2) ([#16](https://github.com/solutio-me/chat-ai-example/issues/16)) ([ccf4c2a](https://github.com/solutio-me/chat-ai-example/commit/ccf4c2a4bbf7752be56723d0a85957a2781f07ee))
+* **backend:** adiciona LangChainLlmClient atrás do port LlmClient ([37b2a24](https://github.com/solutio-me/chat-ai-example/commit/37b2a24c853cf0abfcd343e2f27b3d88f98efdb4))
+* **backend:** API do painel, barramento de eventos e estáticos (H1) ([6164265](https://github.com/solutio-me/chat-ai-example/commit/6164265525c80e96b836128665821ead93e32307))
+* **backend:** caso de uso de handoff com contexto e idempotência ([93c3769](https://github.com/solutio-me/chat-ai-example/commit/93c3769579282d3c29d360064bc776b01612b2cf))
+* **backend:** caso de uso de handoff com contexto e idempotência ([#7](https://github.com/solutio-me/chat-ai-example/issues/7)) ([93c3769](https://github.com/solutio-me/chat-ai-example/commit/93c3769579282d3c29d360064bc776b01612b2cf))
+* **backend:** casos de uso de agenda com regra das 2h e sem sobreposição ([#5](https://github.com/solutio-me/chat-ai-example/issues/5)) ([27000be](https://github.com/solutio-me/chat-ai-example/commit/27000be7fee9d65f932814598a6d97f197dc9a6e))
+* **backend:** compõe o agente real no processo HTTP e alinha o fuso (H3) ([4f0a588](https://github.com/solutio-me/chat-ai-example/commit/4f0a588a8afd075cf238367ae32f8270e96caecb))
+* **backend:** composição do agente real e CLI do fluxo (G4) ([324bf52](https://github.com/solutio-me/chat-ai-example/commit/324bf52450065317c152278940ad9d8782b4bf7b))
+* **backend:** detecta idioma do cliente e responde em pt-BR/es ([#43](https://github.com/solutio-me/chat-ai-example/issues/43)) ([673f68b](https://github.com/solutio-me/chat-ai-example/commit/673f68b53a2460ab87e81dbabccc12bedc7084f3))
+* **backend:** endurece margens do retrieval e recusa privacidade (R3b) ([b3e25e5](https://github.com/solutio-me/chat-ai-example/commit/b3e25e5f55d29959b0c0776ac5abbf78c9e206d1))
+* **backend:** fiar LLM_BACKEND e recusar tracing remoto do LangChain (L4) ([68e1e07](https://github.com/solutio-me/chat-ai-example/commit/68e1e0701b7c1d12043c1060507dee642dbab09e))
+* **backend:** fundação Clean Architecture, entidades, ports e tooling ([#3](https://github.com/solutio-me/chat-ai-example/issues/3)) ([53a9016](https://github.com/solutio-me/chat-ai-example/commit/53a90168796e50e2c6504384ee7a2e14ad0a8d8c))
+* **backend:** harness de evals e os 10 casos escritos ([62784f4](https://github.com/solutio-me/chat-ai-example/commit/62784f4b633369cac8a59f3251454bc941556468))
+* **backend:** loop do agente (tool-use) com LLM fake, política e memória ([93a7214](https://github.com/solutio-me/chat-ai-example/commit/93a72148cd8b020d48e769e9137adeffd8dba0f2))
+* **backend:** loop do agente (tool-use) com LLM fake, política e memória ([#9](https://github.com/solutio-me/chat-ai-example/issues/9)) ([93a7214](https://github.com/solutio-me/chat-ai-example/commit/93a72148cd8b020d48e769e9137adeffd8dba0f2))
+* **backend:** rate limit por IP em /chat e token no painel (SEC1) ([c87f151](https://github.com/solutio-me/chat-ai-example/commit/c87f151e40e1f43a4eba308add882a95381ef63f))
+* **backend:** registro de ferramentas (schemas) sobre os casos de uso ([ba59a67](https://github.com/solutio-me/chat-ai-example/commit/ba59a675946ac20d80c2c73b2e2f40c3ce71bd95))
+* **backend:** retrieval com pgvector, ingestão e recusa abaixo do limiar ([686dfc9](https://github.com/solutio-me/chat-ai-example/commit/686dfc9006d9ebbea0d1979189bbb4a2108cd958))
+* **devops:** banco por worktree e reset com confirmação (D3) ([0bc3a43](https://github.com/solutio-me/chat-ai-example/commit/0bc3a4309a0f8c6f33dc9ef346a8a009c8b84878))
+* **devops:** make doctor, alvos de gravação, README e CLAUDE.md (D2) ([82585b2](https://github.com/solutio-me/chat-ai-example/commit/82585b2decf2e2d1f515db16b902a1986578719e))
+* **frontend:** cliente SSE do /chat e repositórios HTTP do painel ([#10](https://github.com/solutio-me/chat-ai-example/issues/10)) ([0bca15d](https://github.com/solutio-me/chat-ai-example/commit/0bca15d96c273ea452fbf1a4fd5b73517f7301f4))
+* **frontend:** i18n da interface e seletor "Idioma da interface" ([13d5973](https://github.com/solutio-me/chat-ai-example/commit/13d59736ac63b1180465519ac5caed8a452119ff))
+* **frontend:** integração Flutter e API, parte roteirizada (F5) ([4ba39c9](https://github.com/solutio-me/chat-ai-example/commit/4ba39c95c05225156a20396d9261f059e082a894))
+* **frontend:** mostra negrito markdown nas respostas do agente ([cafa6ed](https://github.com/solutio-me/chat-ai-example/commit/cafa6ed1c10507ba48251b1e0f8b9dbb87e1e7f3))
+* **frontend:** oculta IDs técnicos nos cartões do chat e do painel ([f1c8ab1](https://github.com/solutio-me/chat-ai-example/commit/f1c8ab1426bae864616ac06db46453a98b223e66))
+* **frontend:** painel da equipe com fila de transferências e agendamentos ([#15](https://github.com/solutio-me/chat-ai-example/issues/15)) ([b70fc32](https://github.com/solutio-me/chat-ai-example/commit/b70fc32ffde6eba185511c1f25a0058798c91f18))
+* **frontend:** scaffold Flutter Web alinhado ao contrato da API ([#6](https://github.com/solutio-me/chat-ai-example/issues/6)) ([7c02e6d](https://github.com/solutio-me/chat-ai-example/commit/7c02e6df867998b659bab34dfade5874def35e67))
+* **frontend:** tela de chat com streaming, typing e cartão de agendamento ([#13](https://github.com/solutio-me/chat-ai-example/issues/13)) ([d740a9f](https://github.com/solutio-me/chat-ai-example/commit/d740a9f9ac98b7f350bb37b3a91b3f4b275d53d4))
+* **infra:** Postgres + pgvector via Docker Compose, .env.example e mk/infra.mk ([#1](https://github.com/solutio-me/chat-ai-example/issues/1)) ([1f99440](https://github.com/solutio-me/chat-ai-example/commit/1f994406effc49dc7d82354e710f50e1a09099d7))
+* **kb:** base de conhecimento fictícia, chunker puro e perguntas de referência ([#18](https://github.com/solutio-me/chat-ai-example/issues/18)) ([7752ef3](https://github.com/solutio-me/chat-ai-example/commit/7752ef3346ad87a4e08ce0bac6b6153ce5bed83f))
+* **kb:** base de conhecimento fictícia, chunker puro e perguntas de referência ([#8](https://github.com/solutio-me/chat-ai-example/issues/8)) ([7752ef3](https://github.com/solutio-me/chat-ai-example/commit/7752ef3346ad87a4e08ce0bac6b6153ce5bed83f))
+
+
+### Bug Fixes
+
+* **backend:** cartão de handoff do /chat com os 6 campos do contrato (H4) ([3832762](https://github.com/solutio-me/chat-ai-example/commit/38327624cfe7f9f382dbfd4be3faef5ba5fc524a))
+* **backend:** corrige 3 defeitos de concorrência achados pelo QA pós-merge do B3 ([#11](https://github.com/solutio-me/chat-ai-example/issues/11)) ([f3cb0b7](https://github.com/solutio-me/chat-ai-example/commit/f3cb0b70817664438fa2d5c8fa38bc5a0f4a705b))
+* **backend:** encerra streams SSE (/events e /chat) no shutdown do servidor ([4394263](https://github.com/solutio-me/chat-ai-example/commit/4394263c0901360610dd6d68238b18804d419458))
+* **backend:** endurece erros do CLI do agente real (G4b) ([1c3a57f](https://github.com/solutio-me/chat-ai-example/commit/1c3a57fd9eedbb1ae4c2b1dfa402ac07dda1b87b))
+* **backend:** estabiliza o que aparece na tela no modo real ([444dab2](https://github.com/solutio-me/chat-ai-example/commit/444dab26bea77e8e0717db558c3b50cf1567ddf2))
+* **backend:** estabiliza os evals contra o agente real (E1) ([8418988](https://github.com/solutio-me/chat-ai-example/commit/84189883c2e644fdb1dbc4606379eac65ad5a760))
+* **backend:** guarda contra reserva fantasma no texto do agente ([ad8239c](https://github.com/solutio-me/chat-ai-example/commit/ad8239ca412d3dc73c5777af0fc6e25aaba11b2c))
+* **backend:** isola testes de integração do banco compartilhado (T1) ([9a5ed0e](https://github.com/solutio-me/chat-ai-example/commit/9a5ed0e7fb6fd1a110822a7095ac2c138047aa1b))
+* **devops:** make doctor compara NOW e BUSINESS_TZ com o contrato (D4) ([22889be](https://github.com/solutio-me/chat-ai-example/commit/22889be18df99dc9971fac78895242db636deb1a))
+* **devops:** make doctor compara NOW e BUSINESS_TZ com o contrato (D4) ([0ef3ad7](https://github.com/solutio-me/chat-ai-example/commit/0ef3ad7efce27a176ed8d892a7ae93baf1f57e8e))
